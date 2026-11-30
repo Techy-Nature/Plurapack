@@ -62,3 +62,40 @@ def test_reopening_legacy_columns_does_not_duplicate_or_self_collide(tmp_path):
     reopened.replace_proxy_tags("owner", form.id, [ProxyTag("form:")], form=True)
     assert [(tag.prefix, tag.suffix) for tag in reopened.proxy_tags(form_id=form.id)] == [("form:", "")]
     assert reopened.form_selected("owner", form.id)[0].prefix == "form:"
+
+
+@pytest.mark.parametrize("content", [
+    "M< hello",
+    "M<hello",
+    "M&lt; hello",   # clients that send HTML entities
+    "M\\< hello",    # clients that send Markdown escapes
+])
+def test_angle_bracket_prefix_matches_plain_and_escaped_content(tmp_path, content):
+    store = Store(tmp_path / "db.sqlite3")
+    store.create_system("owner", "System")
+    member = store.add_member("owner", "Morana", "x:", "")
+    store.replace_proxy_tags("owner", member.id, [ProxyTag("M<")])
+
+    assert store.proxy_tags(member_id=member.id) == [ProxyTag("M<", "")]
+    matched = store.match_member("owner", content)
+    assert matched is not None
+    assert matched[0].name == "Morana"
+    assert matched[1] == "hello"
+
+
+@pytest.mark.parametrize("content", ["<&hi&>", "&lt;&amp;hi&amp;&gt;", "\\<&hi&\\>"])
+def test_special_character_prefix_and_suffix_match(tmp_path, content):
+    store = Store(tmp_path / "db.sqlite3")
+    store.create_system("owner", "System")
+    member = store.add_member("owner", "Alex", "<&", "&>")
+
+    assert store.match_member("owner", content)[1] == "hi"
+
+
+def test_escaped_spelling_does_not_match_a_different_tag(tmp_path):
+    store = Store(tmp_path / "db.sqlite3")
+    store.create_system("owner", "System")
+    store.add_member("owner", "Morana", "M<", "")
+
+    assert store.match_member("owner", "M hello") is None
+    assert store.match_member("owner", "M< ") is None
