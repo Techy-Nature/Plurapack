@@ -526,9 +526,14 @@ def _member_embed(sdk: Any, store: Store, member: Member) -> Any:
                           f"{pronoun_note}{proxy_note}{marker}")
     description = member.description or (default.soma if default else "")
     description = description or "No member description provided."
+    tags = store.proxy_tags(member_id=member.id)
+    proxies = ", ".join(f"`{tag.prefix}text{tag.suffix}`" for tag in tags[:5]) or "None"
+    if len(tags) > 5:
+        proxies += f" (+{len(tags) - 5} more)"
     description += (
         f"\n\n**ID:** `{member.id}`\n**Color:** `{member.color or 'default'}`"
         f"\n**Pronouns:** {member.pronouns or 'Not set'}"
+        f"\n**Proxies:** {proxies}"
         f"\n**Default form:** {default.display_name if default else 'Member profile'}"
         f"\n**Forms:**\n" + ("\n".join(form_lines) if form_lines else "None")
     )
