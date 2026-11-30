@@ -214,6 +214,7 @@ def test_info_embeds_include_profiles_default_form_and_preview(tmp_path):
     assert "[▣](https://example.test/sea.png" in member_card.description
     assert "★ default" in member_card.description
     assert "**Pronouns:** they / them" in member_card.description
+    assert "**Proxies:** `A:text`" in member_card.description
     assert "sea / seas" in member_card.description
     assert system_card.title == "Crew"
     assert system_id in system_card.description

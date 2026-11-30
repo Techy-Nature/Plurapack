@@ -462,6 +462,19 @@ async def test_member_and_form_proxy_tags_can_be_replaced_up_to_limit(api):
 
 
 @pytest.mark.asyncio
+async def test_special_character_proxy_tags_are_saved_unescaped(api):
+    store, system_id, _, transport = api
+    member = store.add_member("owner", "Morana", "x:")
+    async with httpx.AsyncClient(transport=transport, base_url="http://test", cookies=cookie()) as client:
+        path = f"/api/systems/{system_id}/members/{member.id}/proxy-tags"
+        tags = {"proxyTags": [{"prefix": "M<", "suffix": ""}, {"prefix": "<&\"'", "suffix": ">"}]}
+        response = await client.put(path, json=tags)
+        assert response.status_code == 200
+        assert response.json()["proxyTags"] == tags["proxyTags"]
+    assert store.match_member("owner", "M< hello")[1] == "hello"
+
+
+@pytest.mark.asyncio
 async def test_form_proxy_tag_replacement_ignores_only_the_edited_form(api):
     store, system_id, _, transport = api
     member = store.add_member("owner", "Proxy Owner", "member:")

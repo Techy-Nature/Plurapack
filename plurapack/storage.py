@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 import secrets
@@ -43,6 +44,37 @@ def new_group_id(db: sqlite3.Connection) -> str:
         if db.execute("SELECT 1 FROM groups WHERE id=?", (value,)).fetchone() is None:
             return value
 
+
+
+_MARKDOWN_ESCAPABLE = frozenset("\\`*_{}[]<>()#+-.!|~:")
+
+
+def _tag_spellings(tag: str) -> list[str]:
+    """The ways a chat client may send *tag* in a message's raw content.
+
+    Some clients escape characters like ``<`` ``>`` and ``&`` before sending,
+    either as HTML entities (``&lt;``) or as Markdown escapes (``\\<``). The
+    plain spelling always comes first so it wins when several match.
+    """
+    entities = html.escape(tag, quote=False)
+    markdown = "".join("\\" + char if char in _MARKDOWN_ESCAPABLE else char for char in tag)
+    return list(dict.fromkeys((tag, entities, markdown)))
+
+
+def strip_proxy_tag(content: str, prefix: str, suffix: str = "") -> str | None:
+    """Return the trimmed body when *content* uses this proxy tag, else ``None``."""
+    if not prefix:
+        return None
+    for start in _tag_spellings(prefix):
+        if not content.startswith(start):
+            continue
+        rest = content[len(start):]
+        if not suffix:
+            return rest.strip() or None
+        for end in _tag_spellings(suffix):
+            if rest.endswith(end):
+                return rest[:-len(end)].strip() or None
+    return None
 
 @dataclass(frozen=True)
 class Member:
@@ -1785,26 +1817,22 @@ class Store:
                 WHERE o.account_id=? ORDER BY length(t.prefix)+length(t.suffix) DESC,t.id""",
                 (account_id,)).fetchall()
         for form in form_rows:
-            if content.startswith(form["prefix"]) and (not form["suffix"] or content.endswith(form["suffix"])):
-                end = -len(form["suffix"]) if form["suffix"] else None
-                body = content[len(form["prefix"]):end].strip()
-                if body:
-                    identity = self.proxy_identity(account_id, str(form["id"]))
-                    if identity:
-                        return self._speaking_with(identity, form["storage_id"]), body, form["voice_id"]
+            body = strip_proxy_tag(content, form["prefix"], form["suffix"])
+            if body:
+                identity = self.proxy_identity(account_id, str(form["id"]))
+                if identity:
+                    return self._speaking_with(identity, form["storage_id"]), body, form["voice_id"]
         for row in rows:
             values = dict(row)
             prefix, suffix = values.pop("tag_prefix"), values.pop("tag_suffix")
             voice_id, storage_id = values.pop("tag_voice_id"), values.pop("tag_storage_id")
             member = Member(**values)
-            if content.startswith(prefix) and (not suffix or content.endswith(suffix)):
-                end = -len(suffix) if suffix else None
-                body = content[len(prefix):end].strip()
-                if body:
-                    # Proxy tags select the stable member, but presentation is
-                    # allowed to come from their configured default form.
-                    identity = self.proxy_identity(account_id, member.id) or member
-                    return self._speaking_with(identity, storage_id), body, voice_id
+            body = strip_proxy_tag(content, prefix, suffix)
+            if body:
+                # Proxy tags select the stable member, but presentation is
+                # allowed to come from their configured default form.
+                identity = self.proxy_identity(account_id, member.id) or member
+                return self._speaking_with(identity, storage_id), body, voice_id
         return None
 
     def record_proxy(self, source_id: str, proxy_id: str, channel_id: str, member: Member, owner: str,
