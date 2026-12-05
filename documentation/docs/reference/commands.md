@@ -33,7 +33,7 @@ Examples use the default `p;` prefix. Every command also works with `pk;`, `tul;
 | `token create [read:public\|read:private\|write] [NAME]\|list\|revoke TOKEN_ID\|all` | `tk` | Manage [API tokens](../guides/public-api.md#step-2-create-a-token-optional) for outside tools. `write` tokens can also switch fronts and edit member profiles. Tokens can only be created in a direct message with the bot. |
 | `import FORMAT JSON` | `i` | Import PluralKit, Tupperbox, Fishing Bucket, or Plurapack JSON. |
 | `export [FORMAT]` | `x` | Export portable metadata. |
-| `info SYSTEM_GROUP_MEMBER_OR_FORM` | `in`, `view` | Show a system and its groups, a single group, a member, or a form profile. |
+| `info [SYSTEM_GROUP_MEMBER_OR_FORM]` | `in`, `view` | Show a system and its groups, a single group, a member, or a form profile. With no argument, shows your own system. |
 | `group create\|select\|add\|alias\|avatar\|banner ...` | `g` | Create, select, and edit the active group. |
 | `viewinfo [SYSTEM_OR_MEMBER]` | `vi` | Show a system card, then its member cards, or one member card. With no argument, shows your own system. |
 | `viewsystem [SYSTEM]` | `vs` | Like `viewinfo`, but only matches systems, never members. With no argument, shows your own system. |
@@ -112,7 +112,14 @@ name, ID, pronouns, and proxy tags; the embed's read-more control keeps longer
 group lists compact until expanded.
 
 `view` is another name for `info`, so `p;view pals` and `p;info pals` do the
-same thing. `viewgroup GROUP` (shortcut `vg`) shows one group in more detail.
+same thing, and `p;view` on its own shows your own system.
+
+Names and aliases only search your own system, so a common name like `Alice`
+always means your Alice, never someone else's. A member is found by their
+alias or, when they have no alias (or you type the name anyway), by their
+plain name; capitals and stray spaces don't matter. Stable IDs work for any
+system. If your account isn't connected to a system yet, the bot says so and
+explains `link` and `verify`. `viewgroup GROUP` (shortcut `vg`) shows one group in more detail.
 It accepts a group's stable ID, name, or alias, like `info` does, and only
 matches groups. The first card gives the group's avatar, name, stable ID,
 alias, and member count. Each member then gets their own card with their
@@ -122,8 +129,8 @@ extra pages that you turn with the arrow reactions; on Fluxer the same details
 arrive as a few consecutive messages.
 
 `viewinfo` without an argument uses the system connected to your account. A
-system ID or exact system name shows that system; a member ID or exact member
-name shows that member. System results begin with the name, logo, description,
+system ID, or your own system's name, shows that system; a member ID, or a
+member name or alias from your own system, shows that member. System results begin with the name, logo, description,
 stable ID, and member count. Use the left and right arrow reactions to move
 through responsive pages of up to two member embeds. `viewsystem` (shortcut `vs`)
 works the same way but only matches systems, so a member name or ID gets "System

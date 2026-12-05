@@ -285,9 +285,9 @@ p;link                          # run on the existing owner account
 p;verify abc123...              # run on the other account
 p;viewinfo                     # system card, then member cards with arrow reactions
 p;viewsystem                   # p;vs: like p;viewinfo, but only ever shows a system
-p;viewmember abc12             # one member card by stable ID or exact name
+p;viewmember abc12             # one member card by stable ID, or a name or alias in your system
 p;viewgroup pals               # one group; every member's ID, color, and description
-p;view abc12                   # same as p;info (any system, group, member, or form)
+p;view abc12                   # same as p;info; p;view alone shows your own system
 p;viewmembers                  # member cards only, two embeds per responsive page
 p;deletemember abc12           # permanently remove member, forms, and records
 p;deletesystem                 # reply to its warning with the exact system ID

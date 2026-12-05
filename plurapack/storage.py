@@ -61,19 +61,43 @@ def _tag_spellings(tag: str) -> list[str]:
     return list(dict.fromkeys((tag, entities, markdown)))
 
 
-def strip_proxy_tag(content: str, prefix: str, suffix: str = "") -> str | None:
-    """Return the trimmed body when *content* uses this proxy tag, else ``None``."""
+# Whitespace a phone keyboard or chat client can leave around a message without the
+# writer seeing it: ordinary spaces and newlines, plus zero-width characters.
+_INVISIBLE_EDGES = " \t\r\n\u00a0\u200b\u200c\u200d\u2060\ufeff"
+
+
+def _starts_with(text: str, start: str, ignore_case: bool) -> bool:
+    if not ignore_case:
+        return text.startswith(start)
+    return text[:len(start)].casefold() == start.casefold()
+
+
+def _ends_with(text: str, end: str, ignore_case: bool) -> bool:
+    if not ignore_case:
+        return text.endswith(end)
+    return len(text) >= len(end) and text[len(text) - len(end):].casefold() == end.casefold()
+
+
+def strip_proxy_tag(content: str, prefix: str, suffix: str = "", *,
+                    ignore_case: bool = False) -> str | None:
+    """Return the trimmed body when *content* uses this proxy tag, else ``None``.
+
+    Invisible characters around the message are ignored first, so a trailing space
+    left by a phone keyboard does not stop a suffix like ``-a`` from matching.
+    With *ignore_case*, ``A-text`` matches the tag ``a-``.
+    """
     if not prefix:
         return None
+    content = content.strip(_INVISIBLE_EDGES)
     for start in _tag_spellings(prefix):
-        if not content.startswith(start):
+        if not _starts_with(content, start, ignore_case):
             continue
         rest = content[len(start):]
         if not suffix:
             return rest.strip() or None
         for end in _tag_spellings(suffix):
-            if rest.endswith(end):
-                return rest[:-len(end)].strip() or None
+            if _ends_with(rest, end, ignore_case):
+                return rest[:len(rest) - len(end)].strip() or None
     return None
 
 @dataclass(frozen=True)
@@ -394,6 +418,7 @@ class Store:
                 db.execute("ALTER TABLE members ADD COLUMN pronouns TEXT")
             if "banner" not in columns:
                 db.execute("ALTER TABLE members ADD COLUMN banner TEXT")
+            self._trim_member_names(db)
             form_columns = {row[1] for row in db.execute("PRAGMA table_info(forms)")}
             if "pronouns" not in form_columns:
                 db.execute("ALTER TABLE forms ADD COLUMN pronouns TEXT")
@@ -515,10 +540,32 @@ class Store:
                        (*changes.values(), system_id))
         return self.system_info(system_id)  # type: ignore[return-value]
 
+    @staticmethod
+    def _trim_member_names(db: sqlite3.Connection) -> None:
+        """Remove spaces saved around member names, unless that would clash.
+
+        Older dashboard edits stored names exactly as typed, so a phone keyboard's
+        trailing space made ``Alice `` unreachable as ``Alice``. A name whose trimmed
+        spelling is already taken in its system is left as it is.
+        """
+        rows = db.execute("SELECT id, system_id, name FROM members WHERE name <> trim(name)").fetchall()
+        for row in rows:
+            trimmed = row["name"].strip()
+            if not trimmed:
+                continue
+            taken = db.execute("SELECT 1 FROM members WHERE system_id=? AND name=? AND id<>?",
+                               (row["system_id"], trimmed, row["id"])).fetchone()
+            if taken is None:
+                db.execute("UPDATE members SET name=? WHERE id=?", (trimmed, row["id"]))
+
     def update_member(self, account_id: str, member_id: str, **changes: Any) -> Member:
         member = self.member_selected(account_id, member_id)
         if member is None:
             raise PermissionError("Member not found or not owned by this account.")
+        if isinstance(changes.get("name"), str):
+            changes["name"] = changes["name"].strip()
+            if not changes["name"]:
+                raise ValueError("Member name cannot be blank.")
         allowed = {"name", "prefix", "suffix", "avatar", "color", "alias", "description",
                    "pronouns", "default_form_id", "banner"}
         if not changes or not set(changes) <= allowed:
@@ -910,15 +957,61 @@ class Store:
             return Member(**dict(row)) if row else None
 
     def member_selected(self, account_id: str, selector: str) -> Member | None:
-        """Resolve a member's stable ID, full name, short alias, or proxy prefix."""
+        """Resolve a member's stable ID, short alias, full name, or proxy prefix.
+
+        Checked in that order, so a member with no alias is still found by name,
+        and one member's proxy prefix never hides another member's name.
+        """
         selector = selector.strip()
+        if not selector:
+            return None
         with self.connect() as db:
-            row = db.execute("""SELECT DISTINCT m.* FROM members m
+            row = db.execute("""SELECT m.*, MIN(CASE
+                    WHEN m.id=? THEN 0
+                    WHEN m.alias=? COLLATE NOCASE THEN 1
+                    WHEN trim(m.name)=? COLLATE NOCASE THEN 2
+                    ELSE 3 END) match_rank
+                FROM members m
                 JOIN owners o ON o.system_id=m.system_id
                 LEFT JOIN proxy_tags t ON t.member_id=m.id
-                WHERE o.account_id=? AND (m.id=? OR m.name=? OR m.alias=? OR t.prefix=?)""",
-                (account_id, selector, selector, selector, selector)).fetchone()
-            return Member(**dict(row)) if row else None
+                WHERE o.account_id=? AND (m.id=? OR m.alias=? COLLATE NOCASE
+                    OR trim(m.name)=? COLLATE NOCASE OR t.prefix=?)
+                GROUP BY m.id ORDER BY match_rank, m.id LIMIT 1""",
+                (selector, selector, selector, account_id, selector, selector, selector, selector)).fetchone()
+        if row is None:
+            return None
+        values = dict(row)
+        values.pop("match_rank")
+        return Member(**values)
+
+    def viewable_member_selected(self, account_id: str, selector: str) -> Member | None:
+        """Resolve a member for a profile card.
+
+        A stable member ID works for anyone's member. Names and aliases only search
+        the caller's own system, the same rule ``info`` uses, so a common name like
+        ``Alice`` never collides with, or shows, another system's member.
+        """
+        selector = selector.strip()
+        if not selector:
+            return None
+        member = self.public_member_by_id(selector)
+        if member is not None:
+            return member
+        member = self.member_selected(account_id, selector)
+        if member is not None and selector.casefold() in {
+            member.name.strip().casefold(), (member.alias or "").casefold()
+        }:
+            return member
+        return None
+
+    def viewable_system_selected(self, account_id: str, selector: str | None) -> System | None:
+        """Resolve a system for a profile card: your own with no selector, any system
+        by stable ID, or a system name only within your own system."""
+        selector = (selector or "").strip()
+        if not selector:
+            system_id = self.system_for(account_id)
+            return self.system_by_id(system_id) if system_id else None
+        return self.system_by_id(selector) or self.system_named_for(account_id, selector)
 
     @staticmethod
     def _form_and_member(values: dict[str, Any]) -> tuple[Form, Member]:
@@ -993,7 +1086,7 @@ class Store:
             return group
         member = self.member_selected(account_id, selector)
         if member is not None and selector.casefold() in {
-            member.name.casefold(), (member.alias or "").casefold()
+            member.name.strip().casefold(), (member.alias or "").casefold()
         }:
             return member
         return self.form_selected(account_id, selector)
@@ -1816,23 +1909,26 @@ class Store:
                 LEFT JOIN voices v ON v.id=t.voice_id AND v.member_id=m.id
                 WHERE o.account_id=? ORDER BY length(t.prefix)+length(t.suffix) DESC,t.id""",
                 (account_id,)).fetchall()
-        for form in form_rows:
-            body = strip_proxy_tag(content, form["prefix"], form["suffix"])
-            if body:
-                identity = self.proxy_identity(account_id, str(form["id"]))
-                if identity:
-                    return self._speaking_with(identity, form["storage_id"]), body, form["voice_id"]
-        for row in rows:
-            values = dict(row)
-            prefix, suffix = values.pop("tag_prefix"), values.pop("tag_suffix")
-            voice_id, storage_id = values.pop("tag_voice_id"), values.pop("tag_storage_id")
-            member = Member(**values)
-            body = strip_proxy_tag(content, prefix, suffix)
-            if body:
-                # Proxy tags select the stable member, but presentation is
-                # allowed to come from their configured default form.
-                identity = self.proxy_identity(account_id, member.id) or member
-                return self._speaking_with(identity, storage_id), body, voice_id
+        # Tags match whatever the capitalization ("A-text" uses "a-"), but an exact
+        # match is tried first so a system that tells "a-" and "A-" apart keeps working.
+        for ignore_case in (False, True):
+            for form in form_rows:
+                body = strip_proxy_tag(content, form["prefix"], form["suffix"], ignore_case=ignore_case)
+                if body:
+                    identity = self.proxy_identity(account_id, str(form["id"]))
+                    if identity:
+                        return self._speaking_with(identity, form["storage_id"]), body, form["voice_id"]
+            for row in rows:
+                values = dict(row)
+                prefix, suffix = values.pop("tag_prefix"), values.pop("tag_suffix")
+                voice_id, storage_id = values.pop("tag_voice_id"), values.pop("tag_storage_id")
+                member = Member(**values)
+                body = strip_proxy_tag(content, prefix, suffix, ignore_case=ignore_case)
+                if body:
+                    # Proxy tags select the stable member, but presentation is
+                    # allowed to come from their configured default form.
+                    identity = self.proxy_identity(account_id, member.id) or member
+                    return self._speaking_with(identity, storage_id), body, voice_id
         return None
 
     def record_proxy(self, source_id: str, proxy_id: str, channel_id: str, member: Member, owner: str,
