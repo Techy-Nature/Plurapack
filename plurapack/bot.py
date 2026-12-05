@@ -29,6 +29,7 @@ from .chatterbox import ChatterboxBackend
 from .speech import SpeechQueue, speech_worker
 from .browser_audio import BrowserAudioStore
 from .storage import Group, Member, Store, System
+from .subtext import markdown_to_stoat_subtext, stoat_subtext_to_markdown
 from .api_commands import privacy_reply, token_reply
 from .login import LoginError, LoginService
 from .transfer import TransferError, export_system as create_export, import_system as apply_import
@@ -1078,7 +1079,7 @@ class StoatPlatform:
                 title=quote.title, description=quote.description, color=quote.color,
             )]
         posted = await channel.send(
-            content,
+            markdown_to_stoat_subtext(content),
             masquerade=self.sdk.MessageMasquerade(
                 name=_stoat_presentation_name(member.name),
                 avatar=member.avatar,
@@ -1122,7 +1123,7 @@ class StoatPlatform:
         return True
 
     async def edit_proxy(self, channel_id: str, proxy_id: str, content: str) -> None:
-        await self.state.http.edit_message(channel_id, proxy_id, content=content)
+        await self.state.http.edit_message(channel_id, proxy_id, content=markdown_to_stoat_subtext(content))
 
     async def delete_proxy(self, channel_id: str, proxy_id: str) -> None:
         await self.state.http.delete_message(channel_id, proxy_id)
@@ -1153,7 +1154,8 @@ class StoatPlatform:
         return posted.id
 
     async def proxy_content(self, channel_id: str, proxy_id: str) -> str:
-        return (await self.state.http.get_message(channel_id, proxy_id)).content
+        # Hand back the "-# text" the member wrote, not the math Stoat was sent.
+        return stoat_subtext_to_markdown((await self.state.http.get_message(channel_id, proxy_id)).content)
 
     async def deliver_speech(self, channel_id: str, proxy_message_id: str, audio: bytes) -> None:
         """Upload speech through persistent state, never the event-scoped message map."""

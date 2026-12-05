@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .storage import Member
+from .subtext import strip_subtext_markers
 
 
 class SpeechBackend(Protocol):
@@ -95,6 +96,8 @@ def speech_parts(text: str, member: Member) -> tuple[SpeechPart, ...]:
     Voice tags such as ``[sigh]`` or ``-sigh-`` are handled whether or not
     formatting is on.
     """
+    # "-# " only makes a line small on screen; it is never spoken.
+    text = strip_subtext_markers(text)
     tagged = voice_tags(hum_sounds(text))
     if not member.speech_formatting:
         plain = (SpeechPart(tagged),)

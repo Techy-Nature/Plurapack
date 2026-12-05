@@ -214,7 +214,7 @@ async def test_fluxer_info_can_show_a_group_and_its_members(tmp_path, monkeypatc
     await commands["info"](ctx, selector="pals")
 
     assert len(replies) == 1
-    assert replies[0].startswith(f"**Friends**\nGroup ID: `{group.id}`")
+    assert replies[0].startswith(f"**Friends**\n-# Group ID: `{group.id}`")
     assert f"**Alex** (`{member.id}`)" in replies[0]
     assert "Pronouns: they/them" in replies[0]
     assert "Proxies: `[a]text`" in replies[0]
@@ -236,7 +236,7 @@ async def test_fluxer_info_includes_groups_with_a_system(tmp_path, monkeypatch):
 
     assert len(replies) == 1
     assert replies[0].startswith("**Crew**")
-    assert f"**Friends**\nGroup ID: `{group.id}`" in replies[0]
+    assert f"**Friends**\n-# Group ID: `{group.id}`" in replies[0]
     assert "Members:\nNone" in replies[0]
 
 
@@ -436,7 +436,7 @@ async def test_fluxer_viewgroup_includes_member_id_color_and_description(tmp_pat
     assert commands["view"] is commands["info"] and commands["vg"] is commands["viewgroup"]
 
     assert len(replies) == 1
-    assert replies[0].startswith(f"**Friends**\nGroup ID: `{group.id}`")
+    assert replies[0].startswith(f"**Friends**\n-# Group ID: `{group.id}`")
     assert f"**ID:** `{member.id}`" in replies[0]
     assert "**Color:** `7b68ee`" in replies[0]
     assert "Loves the sea." in replies[0]
