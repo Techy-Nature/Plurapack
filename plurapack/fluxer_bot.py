@@ -28,6 +28,7 @@ from .bot import (
     _group_member_detail,
     _help_pages,
     _prefix_summary,
+    _lookup_not_found,
     _system_not_found,
     _member_creation_options,
     _print_cli_status,
@@ -751,12 +752,12 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
         await ctx.send(message)
 
     async def viewmember_command(ctx: Any, *, selector: str) -> None:
-        try: member = store.public_member_selected(selector)
+        try: member = store.viewable_member_selected(account(ctx), selector)
         except ValueError as error: await ctx.send(str(error)); return
-        await ctx.send(member_card(member) if member else "Member not found. Use an exact name or stable ID.")
+        await ctx.send(member_card(member) if member else _lookup_not_found(store, account(ctx), prefix, "Member"))
 
     async def viewmembers_command(ctx: Any, *, system_selector: str = "") -> None:
-        try: system = store.system_info(system_selector or store.system_for(account(ctx)))
+        try: system = store.viewable_system_selected(account(ctx), system_selector)
         except ValueError as error: await ctx.send(str(error)); return
         if not system: await ctx.send("System not found. Use an exact name or stable ID."); return
         members = store.members_for_system(system.id)
@@ -767,23 +768,25 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
         await ctx.send(f"**{system.display_name}**\n{system.description or 'No system description provided.'}\nSystem ID: `{system.id}` | Members: {len(members)}\nAvatar: {system.logo or 'None'} | Banner: {system.banner or 'None'}\n\n" + "\n\n".join(map(member_card, members)))
 
     async def viewinfo_command(ctx: Any, *, selector: str = "") -> None:
-        try: system = store.system_info(selector or store.system_for(account(ctx))) if (selector or store.system_for(account(ctx))) else None
+        try: system = store.viewable_system_selected(account(ctx), selector)
         except ValueError as error: await ctx.send(str(error)); return
         if system: await send_system(ctx, system); return
-        await viewmember_command(ctx, selector=selector)
+        try: member = store.viewable_member_selected(account(ctx), selector)
+        except ValueError as error: await ctx.send(str(error)); return
+        await ctx.send(member_card(member) if member else _lookup_not_found(store, account(ctx), prefix))
 
     async def viewsystem_command(ctx: Any, *, system_selector: str = "") -> None:
         """Like viewinfo, but never falls back to a member."""
-        value = system_selector or store.system_for(account(ctx))
-        try: system = store.system_info(value) if value else None
+        try: system = store.viewable_system_selected(account(ctx), system_selector)
         except ValueError as error: await ctx.send(str(error)); return
         if system is None: await ctx.send(_system_not_found(system_selector)); return
         await send_system(ctx, system)
 
-    async def info_command(ctx: Any, *, selector: str) -> None:
-        try: value = store.public_info_selected(account(ctx), selector)
+    async def info_command(ctx: Any, *, selector: str = "") -> None:
+        try: value = (store.public_info_selected(account(ctx), selector) if selector.strip()
+                      else store.viewable_system_selected(account(ctx), None))
         except ValueError as error: await ctx.send(str(error)); return
-        if value is None: await ctx.send("System, group, member, or form not found. Use an exact nickname, alias, or ID."); return
+        if value is None: await ctx.send(_lookup_not_found(store, account(ctx), prefix, "System, group, member, or form")); return
         if isinstance(value, Group): await ctx.send(group_card(value)); return
         if isinstance(value, Member): await ctx.send(member_card(value)); return
         if isinstance(value, tuple):

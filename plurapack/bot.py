@@ -132,8 +132,9 @@ COMMAND_HELP = {
     "viewsystem": ("vs", "[SYSTEM]",
                    "Show a system card, then its member cards. Only matches systems; "
                    "with nothing after it, shows your own system."),
-    "info": ("in", "SYSTEM_GROUP_MEMBER_OR_FORM",
-             "Show a system, its groups, one group, a member, or a form profile."),
+    "info": ("in", "[SYSTEM_GROUP_MEMBER_OR_FORM]",
+             "Show a system, its groups, one group, a member, or a form profile. "
+             "With nothing after it, shows your own system."),
     "group": (
         "g", "create|select|add|alias|avatar|banner ...",
         "Create, select, and edit the active group.",
@@ -368,6 +369,21 @@ def _help_pages(prefix: str, selector: str = "", limit: int = 1800) -> list[str]
         page += line + "\n"
     pages.append(page.rstrip())
     return pages
+
+
+def _lookup_not_found(store: Store, account_id: str, prefix: str,
+                      what: str = "System or member") -> str:
+    """Explain a failed name lookup, including the common case of an unlinked account.
+
+    Names and aliases only search the caller's own system, so an account that is not
+    connected to a system can only look things up by stable ID.
+    """
+    if store.system_for(str(account_id)) is None:
+        return ("This account isn't connected to a system yet, so names can't be looked up. "
+                f"Use `{prefix}setup` to create one, or connect it to your existing system: run "
+                f"`{prefix}link` from an account that already has it, then `{prefix}verify CODE` here. "
+                "Stable IDs still work.")
+    return f"{what} not found. Use a name or alias from your system, or a stable ID."
 
 
 def _system_not_found(selector: str) -> str:
@@ -1341,8 +1357,7 @@ def create_bot(prefix: str, database: str) -> Any:
         delete_confirmations[posted.id] = (ctx.author.id, system_id)
 
     def selected_system(account_id: str, selector: str | None) -> System | None:
-        value = selector or store.system_for(account_id)
-        return store.system_info(value) if value else None
+        return store.viewable_system_selected(str(account_id), selector)
 
     async def send_banner(ctx: commands.Context,
                           value: System | Group | Member | tuple[Any, Member]) -> None:
@@ -1367,12 +1382,12 @@ def create_bot(prefix: str, database: str) -> Any:
             if system:
                 await send_system(ctx, system)
                 return
-            member_value = store.public_member_selected(selector)
+            member_value = store.viewable_member_selected(str(ctx.author.id), selector)
         except ValueError as error:
             await ctx.send(str(error))
             return
         if member_value is None:
-            await ctx.send("System or member not found. Use an exact name or stable ID.")
+            await ctx.send(_lookup_not_found(store, ctx.author.id, prefix))
             return
         await send_pages(ctx, [[_member_embed(stoat, store, member_value)]])
         await send_banner(ctx, member_value)
@@ -1410,26 +1425,31 @@ def create_bot(prefix: str, database: str) -> Any:
     @bot.command(aliases=[COMMAND_SHORTCUTS["viewmember"]])
     async def viewmember(ctx: commands.Context, *, selector: str) -> None:
         try:
-            selected = store.public_member_selected(selector)
+            selected = store.viewable_member_selected(str(ctx.author.id), selector)
         except ValueError as error:
             await ctx.send(str(error))
             return
         if selected is None:
-            await ctx.send("Member not found. Use an exact name or stable ID.")
+            await ctx.send(_lookup_not_found(store, ctx.author.id, prefix, "Member"))
             return
         await send_pages(ctx, [[_member_embed(stoat, store, selected)]])
         await send_banner(ctx, selected)
 
     @bot.command(aliases=[COMMAND_SHORTCUTS["info"], *COMMAND_ALIASES["info"]])
-    async def info(ctx: commands.Context, *, selector: str) -> None:
-        """Show a system, group, member, or form selected by nickname, alias, or ID."""
+    async def info(ctx: commands.Context, *, selector: str = "") -> None:
+        """Show a system, group, member, or form selected by name, nickname, alias, or ID.
+
+        With nothing after it, shows your own system.
+        """
         try:
-            value = store.public_info_selected(str(ctx.author.id), selector)
+            value = (store.public_info_selected(str(ctx.author.id), selector) if selector.strip()
+                     else store.viewable_system_selected(str(ctx.author.id), None))
         except ValueError as error:
             await ctx.send(str(error))
             return
         if value is None:
-            await ctx.send("System, group, member, or form not found. Use an exact nickname, alias, or ID.")
+            await ctx.send(_lookup_not_found(store, ctx.author.id, prefix,
+                                             "System, group, member, or form"))
             return
         if isinstance(value, Group):
             await send_pages(ctx, _pack_embed_pages(_group_embeds(stoat, store, value)))

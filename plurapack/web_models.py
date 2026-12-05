@@ -74,6 +74,18 @@ class MemberPatch(APIModel):
     playback: Literal["off", "local", "send", "both"] | None = None
     voice_settings: dict[str, Any] | None = Field(None, alias="voiceSettings")
 
+    @field_validator("name")
+    @classmethod
+    def name_trimmed(cls, value: str | None) -> str | None:
+        # A phone keyboard often leaves a trailing space; "Alice " must still be
+        # found as "Alice" by p;view and every other selector.
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("name cannot be blank")
+        return value
+
     @field_validator("description", mode="before")
     @classmethod
     def null_description_clears_text(cls, value: Any) -> Any:
