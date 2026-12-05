@@ -18,6 +18,18 @@ A: This tag has two sides. :A
 
 Plurapack ignores bot messages, commands, messages already being processed, and source IDs it has already proxied.
 
+## Small text
+
+Start a line with `-# ` (a dash, a hash, then a space) to make that line small
+and grey. Fluxer shows it as subtext. Stoat has no subtext, so Plurapack sends the
+line as small grey math text instead. Mentions, links, emoji, code and other
+formatting in that line keep working on Stoat, but they stay normal size.
+
+```text
+[alex] Back in a bit!
+-# probably
+```
+
 ## Replies
 
 When you reply to a message and it gets proxied, the proxy ends with a short

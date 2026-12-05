@@ -724,7 +724,7 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
         tags = store.proxy_tags(member_id=member.id)
         form_lines = ", ".join(f"{f.display_name} (`{f.id}`{f', nickname: `{f.nickname}`' if f.nickname else ''}, pronouns: {f.pronouns if f.pronouns is not None else member.pronouns or 'not set'}, proxy: `{f.prefix}text{f.suffix}`)" for f in forms) or "None"
         nickname = f" | Nickname: `{member.alias.strip()}`" if (member.alias or "").strip() else ""
-        return f"**{member.name}**\n{member.description or 'No member description provided.'}\nID: `{member.id}`{nickname} | Color: `{member.color or 'default'}` | Pronouns: {member.pronouns or 'Not set'}\nAvatar: {member.avatar or 'None'} | Banner: {member.banner or 'None'}\nProxies: " + (", ".join(f"`{t.prefix}text{t.suffix}`" for t in tags) or "None") + f"\nForms: {form_lines}"
+        return f"**{member.name}**\n{member.description or 'No member description provided.'}\n-# ID: `{member.id}`{nickname} | Color: `{member.color or 'default'}` | Pronouns: {member.pronouns or 'Not set'}\n-# Avatar: {member.avatar or 'None'} | Banner: {member.banner or 'None'}\nProxies: " + (", ".join(f"`{t.prefix}text{t.suffix}`" for t in tags) or "None") + f"\nForms: {form_lines}"
 
     def group_card(group: Group) -> str:
         member_lines = []
@@ -736,14 +736,14 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
                 f"Pronouns: {member.pronouns or 'Not set'}\nProxies: {proxies}"
             )
         members = "\n\n".join(member_lines) if member_lines else "None"
-        return f"**{group.name}**\nGroup ID: `{group.id}`\nAvatar: {group.avatar or 'None'} | Banner: {group.banner or 'None'}\n\nMembers:\n{members}"
+        return f"**{group.name}**\n-# Group ID: `{group.id}`\n-# Avatar: {group.avatar or 'None'} | Banner: {group.banner or 'None'}\n\nMembers:\n{members}"
 
     async def viewgroup_command(ctx: Any, *, selector: str) -> None:
         group = _resolve_group(store, account(ctx), selector)
         if group is None:
             await ctx.send("Group not found. Use an exact group name, alias, or ID."); return
         members = store.public_group_members(group.id)
-        blocks = [f"**{group.name}**\nGroup ID: `{group.id}` | Alias: `{group.alias}` | Members: {len(members)}\nAvatar: {group.avatar or 'None'} | Banner: {group.banner or 'None'}"]
+        blocks = [f"**{group.name}**\n-# Group ID: `{group.id}` | Alias: `{group.alias}` | Members: {len(members)}\n-# Avatar: {group.avatar or 'None'} | Banner: {group.banner or 'None'}"]
         blocks.extend(f"**{member.name}**\n{_group_member_detail(store, member)}" for member in members)
         message = ""
         for block in blocks:  # stay under the chat message length limit
@@ -766,7 +766,7 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
 
     async def send_system(ctx: Any, system: System) -> None:
         members = store.members_for_system(system.id)
-        await ctx.send(f"**{system.display_name}**\n{system.description or 'No system description provided.'}\nSystem ID: `{system.id}` | Members: {len(members)}\nAvatar: {system.logo or 'None'} | Banner: {system.banner or 'None'}\n\n" + "\n\n".join(map(member_card, members)))
+        await ctx.send(f"**{system.display_name}**\n{system.description or 'No system description provided.'}\n-# System ID: `{system.id}` | Members: {len(members)}\n-# Avatar: {system.logo or 'None'} | Banner: {system.banner or 'None'}\n\n" + "\n\n".join(map(member_card, members)))
 
     async def viewinfo_command(ctx: Any, *, selector: str = "") -> None:
         try: system = store.viewable_system_selected(account(ctx), selector)
@@ -791,11 +791,11 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
         if isinstance(value, Group): await ctx.send(group_card(value)); return
         if isinstance(value, Member): await ctx.send(member_card(value)); return
         if isinstance(value, tuple):
-            form, member = value; await ctx.send(f"**{form.display_name}**\n{form.soma or member.description or 'No description provided.'}\nID: `{form.id}` | Pronouns: {form.pronouns if form.pronouns is not None else member.pronouns or 'Not set'}\nAvatar: {form.avatar or member.avatar or 'None'} | Banner: {form.banner or member.banner or 'None'}\nProxies: " + (", ".join(f"`{t.prefix}text{t.suffix}`" for t in store.proxy_tags(form_id=form.id)) or "None")); return
+            form, member = value; await ctx.send(f"**{form.display_name}**\n{form.soma or member.description or 'No description provided.'}\n-# ID: `{form.id}` | Pronouns: {form.pronouns if form.pronouns is not None else member.pronouns or 'Not set'}\n-# Avatar: {form.avatar or member.avatar or 'None'} | Banner: {form.banner or member.banner or 'None'}\nProxies: " + (", ".join(f"`{t.prefix}text{t.suffix}`" for t in store.proxy_tags(form_id=form.id)) or "None")); return
         if isinstance(value, System):
             groups = store.groups_for_system(value.id)
             group_details = "\n\n".join(group_card(group) for group in groups)
-            await ctx.send(f"**{value.display_name}**\n{value.description or 'No description provided.'}\nID: `{value.id}`\nAvatar: {value.logo or 'None'} | Banner: {value.banner or 'None'}" + (f"\n\n{group_details}" if group_details else ""))
+            await ctx.send(f"**{value.display_name}**\n{value.description or 'No description provided.'}\n-# ID: `{value.id}`\n-# Avatar: {value.logo or 'None'} | Banner: {value.banner or 'None'}" + (f"\n\n{group_details}" if group_details else ""))
 
     async def deletemember_command(ctx: Any, *, selector: str) -> None:
         def remove():
