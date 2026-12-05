@@ -155,3 +155,33 @@ async def test_unlinked_account_is_told_how_to_connect(tmp_path, command):
     text = sent[0][0][0]
     assert "isn't connected to a system" in text
     assert "p;verify" in text
+
+
+# --- which name each place shows -------------------------------------------
+
+def test_cards_title_the_real_name_and_list_the_nickname_below(tmp_path):
+    from plurapack.bot import _member_embed, _profile_embed
+    import stoat
+
+    store = Store(tmp_path / "cards.sqlite3")
+    store.create_system("owner", "Crew")
+    plain = store.add_member("owner", "Morana", "m:")
+    aliased = store.add_member("owner", "Alice Whitlock", "a:")
+    aliased = store.update_member("owner", aliased.id, alias="Ali")
+
+    assert _member_embed(stoat, store, plain).title == "Morana"
+    assert "**Nickname:**" not in _member_embed(stoat, store, plain).description
+
+    for card in (_member_embed(stoat, store, aliased), _profile_embed(stoat, store, aliased)):
+        assert card.title == "Alice Whitlock"
+        assert "**Nickname:** `Ali`" in card.description
+
+
+def test_proxies_always_use_the_normal_name_with_the_system_tag(tmp_path):
+    store = Store(tmp_path / "proxy-name.sqlite3")
+    store.create_system("owner", "Crew")
+    store.configure_system_tag("owner", "| Crew")
+    alice = store.add_member("owner", "Alice", "a:")
+    alice = store.update_member("owner", alice.id, alias="Ali")
+    member, body, _ = store.match_proxy("owner", "a:hi")
+    assert store.proxy_name(member) == "Alice | Crew"

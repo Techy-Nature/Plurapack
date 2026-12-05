@@ -723,7 +723,8 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
         forms = store.forms_for_member(member.id)
         tags = store.proxy_tags(member_id=member.id)
         form_lines = ", ".join(f"{f.display_name} (`{f.id}`{f', nickname: `{f.nickname}`' if f.nickname else ''}, pronouns: {f.pronouns if f.pronouns is not None else member.pronouns or 'not set'}, proxy: `{f.prefix}text{f.suffix}`)" for f in forms) or "None"
-        return f"**{member.name}**\n{member.description or 'No member description provided.'}\nID: `{member.id}` | Color: `{member.color or 'default'}` | Pronouns: {member.pronouns or 'Not set'}\nAvatar: {member.avatar or 'None'} | Banner: {member.banner or 'None'}\nProxies: " + (", ".join(f"`{t.prefix}text{t.suffix}`" for t in tags) or "None") + f"\nForms: {form_lines}"
+        nickname = f" | Nickname: `{member.alias.strip()}`" if (member.alias or "").strip() else ""
+        return f"**{member.name}**\n{member.description or 'No member description provided.'}\nID: `{member.id}`{nickname} | Color: `{member.color or 'default'}` | Pronouns: {member.pronouns or 'Not set'}\nAvatar: {member.avatar or 'None'} | Banner: {member.banner or 'None'}\nProxies: " + (", ".join(f"`{t.prefix}text{t.suffix}`" for t in tags) or "None") + f"\nForms: {form_lines}"
 
     def group_card(group: Group) -> str:
         member_lines = []

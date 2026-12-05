@@ -525,6 +525,12 @@ def _register_cli_status_listeners(
             watchdog.ready()
 
 
+def _card_alias_line(member: Member) -> str:
+    """Show a member's alias as a detail line; the card title is always their real name."""
+    alias = (member.alias or "").strip()
+    return f"\n**Nickname:** `{alias}`" if alias else ""
+
+
 def _member_embed(sdk: Any, store: Store, member: Member) -> Any:
     """Build one portable Stoat member card; clients size embeds responsively."""
     forms = store.forms_for_member(member.id)
@@ -547,7 +553,7 @@ def _member_embed(sdk: Any, store: Store, member: Member) -> Any:
     if len(tags) > 5:
         proxies += f" (+{len(tags) - 5} more)"
     description += (
-        f"\n\n**ID:** `{member.id}`\n**Color:** `{member.color or 'default'}`"
+        f"\n\n**ID:** `{member.id}`{_card_alias_line(member)}\n**Color:** `{member.color or 'default'}`"
         f"\n**Pronouns:** {member.pronouns or 'Not set'}"
         f"\n**Proxies:** {proxies}"
         f"\n**Default form:** {default.display_name if default else 'Member profile'}"
@@ -612,8 +618,9 @@ def _profile_embed(sdk: Any, store: Store, value: System | Member | tuple[Any, M
             member.name, member.id, member.avatar, member.pronouns, member.description,
         )
     proxies = ", ".join(f"`{tag.prefix}text{tag.suffix}`" for tag in tags) or "None"
+    alias_line = "" if isinstance(value, tuple) else _card_alias_line(member)
     body = (description or "No description provided.") + (
-        f"\n\n**ID:** `{identifier}`\n**Pronouns:** {pronouns or 'Not set'}\n**Proxies:** {proxies}"
+        f"\n\n**ID:** `{identifier}`{alias_line}\n**Pronouns:** {pronouns or 'Not set'}\n**Proxies:** {proxies}"
     )
     if isinstance(value, tuple) and value[0].nickname:
         body += f"\n**Nickname:** `{value[0].nickname}`"
@@ -649,7 +656,7 @@ def _group_member_detail(store: Store, member: Member) -> str:
     if len(description) > _GROUP_DESCRIPTION_LIMIT:
         description = description[:_GROUP_DESCRIPTION_LIMIT - 1].rstrip() + "…"
     return (
-        f"**ID:** `{member.id}`\n**Color:** `{member.color or 'default'}`\n"
+        f"**ID:** `{member.id}`{_card_alias_line(member)}\n**Color:** `{member.color or 'default'}`\n"
         f"**Pronouns:** {member.pronouns or 'Not set'}\n**Proxies:** {proxies}\n\n{description}"
     )
 
