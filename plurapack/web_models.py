@@ -33,6 +33,27 @@ class SystemPatch(APIModel):
     show_system_tag: bool | None = Field(None, alias="showSystemTag")
     banner: HttpUrl | None = None
 
+    @field_validator("description", mode="before")
+    @classmethod
+    def null_description_clears_text(cls, value: Any) -> Any:
+        # The dashboard sends null for an emptied field, but the storage
+        # column is non-nullable, so an explicit null clears the text.
+        return "" if value is None else value
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def display_name_not_blank(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise ValueError("system name cannot be blank")
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("show_system_tag", mode="before")
+    @classmethod
+    def show_system_tag_not_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("showSystemTag must be true or false")
+        return value
+
 
 class MemberCreate(APIModel):
     name: str = Field(min_length=1, max_length=80)

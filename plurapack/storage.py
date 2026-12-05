@@ -510,6 +510,15 @@ class Store:
         allowed = {"display_name", "description", "logo", "system_tag", "show_system_tag", "banner"}
         if not changes or not set(changes) <= allowed:
             raise ValueError("No supported system fields were supplied.")
+        if "description" in changes and changes["description"] is None:
+            changes["description"] = ""
+        if "display_name" in changes:
+            name = (changes["display_name"] or "").strip()
+            if not name:
+                raise ValueError("System name cannot be blank.")
+            changes["display_name"] = name
+        if "show_system_tag" in changes and changes["show_system_tag"] is None:
+            raise ValueError("Choose whether to show the system tag.")
         with self.connect() as db:
             db.execute(f"UPDATE systems SET {','.join(f'{key}=?' for key in changes)} WHERE id=?",
                        (*changes.values(), system_id))
