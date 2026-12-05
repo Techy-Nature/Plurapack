@@ -4,6 +4,9 @@
 
 Place the configured member prefix before the message and the suffix after it. If no suffix was configured, only the prefix is required.
 
+Tags ignore capitalization, so a member with the prefix `a-` can also write `A-text`.
+If two tags differ only by capitalization, the one typed exactly wins.
+
 Forms can also have their own prefix and suffix. A form tag selects that form's
 name, picture, and pronouns for the message without changing who is currently
 fronting. Configure one with `p;formproxy FORM_ID PREFIX [SUFFIX]`.

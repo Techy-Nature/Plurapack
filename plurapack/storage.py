@@ -66,24 +66,38 @@ def _tag_spellings(tag: str) -> list[str]:
 _INVISIBLE_EDGES = " \t\r\n\u00a0\u200b\u200c\u200d\u2060\ufeff"
 
 
-def strip_proxy_tag(content: str, prefix: str, suffix: str = "") -> str | None:
+def _starts_with(text: str, start: str, ignore_case: bool) -> bool:
+    if not ignore_case:
+        return text.startswith(start)
+    return text[:len(start)].casefold() == start.casefold()
+
+
+def _ends_with(text: str, end: str, ignore_case: bool) -> bool:
+    if not ignore_case:
+        return text.endswith(end)
+    return len(text) >= len(end) and text[len(text) - len(end):].casefold() == end.casefold()
+
+
+def strip_proxy_tag(content: str, prefix: str, suffix: str = "", *,
+                    ignore_case: bool = False) -> str | None:
     """Return the trimmed body when *content* uses this proxy tag, else ``None``.
 
     Invisible characters around the message are ignored first, so a trailing space
     left by a phone keyboard does not stop a suffix like ``-a`` from matching.
+    With *ignore_case*, ``A-text`` matches the tag ``a-``.
     """
     if not prefix:
         return None
     content = content.strip(_INVISIBLE_EDGES)
     for start in _tag_spellings(prefix):
-        if not content.startswith(start):
+        if not _starts_with(content, start, ignore_case):
             continue
         rest = content[len(start):]
         if not suffix:
             return rest.strip() or None
         for end in _tag_spellings(suffix):
-            if rest.endswith(end):
-                return rest[:-len(end)].strip() or None
+            if _ends_with(rest, end, ignore_case):
+                return rest[:len(rest) - len(end)].strip() or None
     return None
 
 @dataclass(frozen=True)
@@ -1895,23 +1909,26 @@ class Store:
                 LEFT JOIN voices v ON v.id=t.voice_id AND v.member_id=m.id
                 WHERE o.account_id=? ORDER BY length(t.prefix)+length(t.suffix) DESC,t.id""",
                 (account_id,)).fetchall()
-        for form in form_rows:
-            body = strip_proxy_tag(content, form["prefix"], form["suffix"])
-            if body:
-                identity = self.proxy_identity(account_id, str(form["id"]))
-                if identity:
-                    return self._speaking_with(identity, form["storage_id"]), body, form["voice_id"]
-        for row in rows:
-            values = dict(row)
-            prefix, suffix = values.pop("tag_prefix"), values.pop("tag_suffix")
-            voice_id, storage_id = values.pop("tag_voice_id"), values.pop("tag_storage_id")
-            member = Member(**values)
-            body = strip_proxy_tag(content, prefix, suffix)
-            if body:
-                # Proxy tags select the stable member, but presentation is
-                # allowed to come from their configured default form.
-                identity = self.proxy_identity(account_id, member.id) or member
-                return self._speaking_with(identity, storage_id), body, voice_id
+        # Tags match whatever the capitalization ("A-text" uses "a-"), but an exact
+        # match is tried first so a system that tells "a-" and "A-" apart keeps working.
+        for ignore_case in (False, True):
+            for form in form_rows:
+                body = strip_proxy_tag(content, form["prefix"], form["suffix"], ignore_case=ignore_case)
+                if body:
+                    identity = self.proxy_identity(account_id, str(form["id"]))
+                    if identity:
+                        return self._speaking_with(identity, form["storage_id"]), body, form["voice_id"]
+            for row in rows:
+                values = dict(row)
+                prefix, suffix = values.pop("tag_prefix"), values.pop("tag_suffix")
+                voice_id, storage_id = values.pop("tag_voice_id"), values.pop("tag_storage_id")
+                member = Member(**values)
+                body = strip_proxy_tag(content, prefix, suffix, ignore_case=ignore_case)
+                if body:
+                    # Proxy tags select the stable member, but presentation is
+                    # allowed to come from their configured default form.
+                    identity = self.proxy_identity(account_id, member.id) or member
+                    return self._speaking_with(identity, storage_id), body, voice_id
         return None
 
     def record_proxy(self, source_id: str, proxy_id: str, channel_id: str, member: Member, owner: str,

@@ -185,3 +185,32 @@ def test_proxies_always_use_the_normal_name_with_the_system_tag(tmp_path):
     alice = store.update_member("owner", alice.id, alias="Ali")
     member, body, _ = store.match_proxy("owner", "a:hi")
     assert store.proxy_name(member) == "Alice | Crew"
+
+
+@pytest.mark.parametrize("content", ["A-hello", "a-hello", "  A-hello  "])
+def test_prefix_tag_ignores_capitalization(content):
+    assert strip_proxy_tag(content, "a-", ignore_case=True) == "hello"
+
+
+def test_suffix_tag_ignores_capitalization():
+    assert strip_proxy_tag("hello -A", "", "-a", ignore_case=True) is None  # a prefix is required
+    assert strip_proxy_tag("{hello -A", "{", "-a", ignore_case=True) == "hello"
+    assert strip_proxy_tag("{hello -A", "{", "-a") is None
+
+
+def test_store_matches_a_proxy_tag_in_any_capitalization(tmp_path):
+    store = Store(tmp_path / "caseless.sqlite3")
+    store.create_system("owner", "Crew")
+    alice = store.add_member("owner", "Alice", "a-")
+    for content in ("a-text", "A-text"):
+        member, body = store.match_member("owner", content)
+        assert (member.id, body) == (alice.id, "text")
+
+
+def test_exact_capitalization_wins_when_two_tags_differ_only_by_case(tmp_path):
+    store = Store(tmp_path / "exact.sqlite3")
+    store.create_system("owner", "Crew")
+    lower = store.add_member("owner", "Lower", "a-")
+    upper = store.add_member("owner", "Upper", "A-")
+    assert store.match_member("owner", "a-text")[0].id == lower.id
+    assert store.match_member("owner", "A-text")[0].id == upper.id
