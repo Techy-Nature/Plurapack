@@ -95,10 +95,24 @@ warning.
 ```text
 p;front MEMBER
 p;front FORM_ID
+p;front Nova Kit FORM_ID
 ```
 
 Selecting a member uses their configured default form, when one exists, and
-otherwise uses their base presentation. Selecting a form switches the member
+otherwise uses their base presentation.
+
+Name several members or forms to co-front. Names with spaces go in quotes,
+like `p;front "Night Owl" Kit`. The first one listed is the primary fronter,
+which autofront follows. To change the front without replacing everyone:
+
+```text
+p;front add Kit
+p;front remove Nova
+p;front out
+```
+
+`p;front` on its own shows who is fronting now. The dashboard shows the same
+list on the system page, with an Add to front button on each member. Selecting a form switches the member
 and form together. When autofront is enabled, untagged proxies use the selected
 form's display name and picture. A form ID can also be used when replying to
 re-proxy an existing message.
@@ -110,7 +124,8 @@ one member with `p;autoproxy MEMBER`, changing the current front leaves it
 unchanged.
 
 Run `p;autoproxy on` (or `p;ap on`, `p;autofront on`, `p;af on`) to make
-autoproxy use whoever is fronting and follow every later front switch. If
+autoproxy use whoever is fronting and follow every later front switch. With
+several fronters it uses the first one listed. If
 nobody is fronting yet, it starts with the next switch. When the front is a
 form, untagged proxies use that form's display name and picture.
 

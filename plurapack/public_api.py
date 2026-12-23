@@ -5,8 +5,8 @@ system has made public with `privacy`. A `read:private` token sees its own
 system in full. Hidden things are left out entirely (or answered with 404)
 so their existence is not revealed. Account IDs, link codes, voices, and
 proxy-message records are never part of these responses. A `write` token
-can also read everything in its own system, switch fronts, and edit member
-profiles, acting as the owner account that created it.
+can also read everything in its own system, switch fronts (several members can
+co-front), and edit member profiles, acting as the owner account that created it.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ API_PREFIX = "/api/v1"
 RATE_WINDOW = 60
 CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, PUT, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Access-Control-Expose-Headers": "Retry-After",
     "Access-Control-Max-Age": "600",
@@ -45,16 +45,40 @@ class WriteModel(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
-class FronterUpdate(WriteModel):
-    """Switch to a member (using their default form) or to one explicit form."""
+class FronterRef(WriteModel):
+    """One fronter: a member (using their default form) or one explicit form."""
     member_id: str | None = Field(None, alias="memberId", pattern=r"^[0-9a-f]{5}$")
     form_id: str | None = Field(None, alias="formId", pattern=r"^[0-9a-f]{5}$")
 
     @model_validator(mode="after")
-    def exactly_one(self) -> "FronterUpdate":
+    def exactly_one(self) -> "FronterRef":
         if (self.member_id is None) == (self.form_id is None):
             raise ValueError("send exactly one of memberId or formId")
         return self
+
+    @property
+    def selector(self) -> str:
+        return self.form_id or self.member_id  # type: ignore[return-value]
+
+
+class FronterUpdate(WriteModel):
+    """One fronter as ``memberId``/``formId``, or several co-fronters as ``fronters``."""
+    member_id: str | None = Field(None, alias="memberId", pattern=r"^[0-9a-f]{5}$")
+    form_id: str | None = Field(None, alias="formId", pattern=r"^[0-9a-f]{5}$")
+    fronters: list[FronterRef] | None = Field(None, max_length=100)
+
+    @model_validator(mode="after")
+    def exactly_one(self) -> "FronterUpdate":
+        given = [value is not None for value in (self.member_id, self.form_id, self.fronters)]
+        if sum(given) != 1:
+            raise ValueError("send exactly one of memberId, formId, or fronters")
+        return self
+
+    @property
+    def refs(self) -> list[FronterRef]:
+        if self.fronters is not None:
+            return self.fronters
+        return [FronterRef(memberId=self.member_id, formId=self.form_id)]
 
 
 class MemberProfileUpdate(WriteModel):
@@ -241,18 +265,18 @@ def create_public_api() -> APIRouter:
         system, full = visible_system(store, system_id, who)
         if not full and not store.system_privacy(system.id).front_public:
             raise not_found()
-        front = store.system_front(system.id)
-        if front is None:
-            return {"fronters": []}
-        privacy = store.member_privacy(front.member.id)
-        # A private member fronting reads the same as nobody fronting.
-        if not full and not privacy.public:
-            return {"fronters": []}
-        hide_form = not full and "forms" in privacy.hidden_fields
-        return {"fronters": [{
-            "member": public_member_json(store, front.member, privacy, full),
-            "formId": None if hide_form or front.form is None else front.form.id,
-        }]}
+        fronters = []
+        for front in store.system_fronts(system.id):
+            privacy = store.member_privacy(front.member.id)
+            # A private member fronting is left out, as though they were not fronting.
+            if not full and not privacy.public:
+                continue
+            hide_form = not full and "forms" in privacy.hidden_fields
+            fronters.append({
+                "member": public_member_json(store, front.member, privacy, full),
+                "formId": None if hide_form or front.form is None else front.form.id,
+            })
+        return {"fronters": fronters}
 
     @router.get("/me", summary="Describe the API token making this request")
     async def me(who: Viewer = Depends(viewer)) -> dict[str, Any]:
@@ -302,16 +326,43 @@ def create_public_api() -> APIRouter:
         if selected is None or selected[1].system_id != system_id:
             raise not_found()
 
-    @router.put("/systems/{system_id}/fronters", summary="Switch who is fronting (write token)")
+    async def owned_refs(store: Store, system_id: str, refs: list[FronterRef]) -> list[str]:
+        # Check ownership by ID first, so a name can never select another system's member.
+        for ref in refs:
+            if ref.form_id:
+                await write(owned_form_id, store, system_id, ref.form_id)
+            else:
+                await write(owned_member_id, store, system_id, ref.member_id)
+        return [ref.selector for ref in refs]
+
+    @router.put("/systems/{system_id}/fronters",
+                summary="Switch who is fronting; a fronters list sets several co-fronters (write token)")
     async def switch_fronter(system_id: str, body: FronterUpdate, account: str = Depends(writer),
                              who: Viewer = Depends(viewer),
                              store: Store = Depends(db)) -> dict[str, Any]:
-        # Check ownership by ID first, so a name can never select another system's member.
-        if body.form_id:
-            await write(owned_form_id, store, system_id, body.form_id)
+        selectors = await owned_refs(store, system_id, body.refs)
+        if selectors:
+            await write(store.switch_fronts, account, selectors)
         else:
-            await write(owned_member_id, store, system_id, body.member_id)
-        await write(store.switch_front, account, body.form_id or body.member_id)
+            await write(store.clear_front, account)
+        return await run(fronters_payload, store, system_id, who)
+
+    @router.post("/systems/{system_id}/fronters",
+                 summary="Add co-fronters and keep everyone already fronting (write token)")
+    async def add_fronters(system_id: str, body: FronterUpdate, account: str = Depends(writer),
+                           who: Viewer = Depends(viewer),
+                           store: Store = Depends(db)) -> dict[str, Any]:
+        selectors = await owned_refs(store, system_id, body.refs)
+        await write(store.add_fronters, account, selectors)
+        return await run(fronters_payload, store, system_id, who)
+
+    @router.delete("/systems/{system_id}/fronters/{member_id}",
+                   summary="Take one member out of the front and keep the rest (write token)")
+    async def remove_fronter(system_id: str, member_id: str, account: str = Depends(writer),
+                             who: Viewer = Depends(viewer),
+                             store: Store = Depends(db)) -> dict[str, Any]:
+        await write(owned_member_id, store, system_id, member_id)
+        await write(store.remove_fronters, account, [member_id])
         return await run(fronters_payload, store, system_id, who)
 
     @router.delete("/systems/{system_id}/fronters", summary="Clear the current front (write token)")

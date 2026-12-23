@@ -224,3 +224,18 @@ test("voice mute IDs must be one word and not the reserved all", () => {
   assert.match(h.voiceMuteIdError("servers", "x".repeat(65)), /doesn't look right/);
   assert.match(h.voiceMuteIdError("group-chats", "ALL"), /switch/);
 });
+
+test("co-fronting adds and removes one member and keeps everyone else", () => {
+  const front = { memberId: "aaaaa", formId: "fffff", fronters: [
+    { memberId: "aaaaa", formId: "fffff" }, { memberId: "bbbbb", formId: null },
+  ] };
+  assert.deepEqual(h.frontPayload(front, "ccccc", true), { fronters: [
+    { memberId: "aaaaa", formId: "fffff" }, { memberId: "bbbbb" }, { memberId: "ccccc" },
+  ] });
+  assert.deepEqual(h.frontPayload(front, "bbbbb", true), { fronters: [
+    { memberId: "aaaaa", formId: "fffff" }, { memberId: "bbbbb" },
+  ] });
+  assert.deepEqual(h.frontPayload(front, "aaaaa", false), { fronters: [{ memberId: "bbbbb" }] });
+  assert.deepEqual(h.frontPayload(null, "aaaaa", true), { fronters: [{ memberId: "aaaaa" }] });
+  assert.deepEqual(h.frontPayload({ fronters: [] }, "aaaaa", false), { fronters: [] });
+});

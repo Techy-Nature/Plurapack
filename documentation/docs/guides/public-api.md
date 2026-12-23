@@ -28,7 +28,7 @@ Use `p;privacy` to see your current settings. Then turn on only what you want to
     p;privacy member Nova show all
     ```
 
-4. Optionally, share who is fronting. If a private member is fronting, the API answers as though nobody is fronting.
+4. Optionally, share who is fronting. Private members are left out of the fronters list, so if only private members are fronting, the API answers as though nobody is fronting.
 
     ```text
     p;privacy front public
@@ -98,7 +98,9 @@ With a `write` token, a tool can also make changes:
 
 | Endpoint | Does |
 | --- | --- |
-| `PUT /api/v1/systems/{systemId}/fronters` | Switch front. Send `{"memberId": "..."}` (uses their default form) or `{"formId": "..."}`. Returns the new fronters. |
+| `PUT /api/v1/systems/{systemId}/fronters` | Switch front. Send `{"memberId": "..."}` (uses their default form), `{"formId": "..."}`, or `{"fronters": [{"memberId": "..."}, {"formId": "..."}]}` to co-front. The first one is the primary fronter. An empty list clears the front. Returns the new fronters. |
+| `POST /api/v1/systems/{systemId}/fronters` | Add co-fronters without replacing the rest. Takes the same body as `PUT`. |
+| `DELETE /api/v1/systems/{systemId}/fronters/{memberId}` | Take one member out of the front. |
 | `DELETE /api/v1/systems/{systemId}/fronters` | Clear the current front. |
 | `PATCH /api/v1/systems/{systemId}/members/{memberId}` | Change any of `name`, `pronouns`, `description`, `color` (`#RRGGBB`), `avatar`, and `banner`. Returns the updated member. |
 
