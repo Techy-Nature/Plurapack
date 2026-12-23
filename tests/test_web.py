@@ -358,11 +358,46 @@ async def test_forms_relationships_crud_and_front(api):
         assert unchanged.json() == edited.json()
         front_path = f"/api/systems/{system_id}/front"
         selected = await client.put(front_path, json={"memberId": first.id, "formId": form["id"]})
-        assert selected.json() == {"memberId": first.id, "formId": form["id"]}
+        assert selected.json() == {"memberId": first.id, "formId": form["id"],
+                                   "fronters": [{"memberId": first.id, "formId": form["id"]}]}
         assert (await client.get(front_path)).json() == selected.json()
         assert (await client.put(front_path, json={"memberId": None})).json()["memberId"] is None
         assert (await client.delete(path)).status_code == 204
         assert (await client.get(path)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_front_can_hold_several_members(api):
+    store, system_id, _, transport = api
+    first = store.add_member("owner", "First", "f:")
+    second = store.add_member("owner", "Second", "s:")
+    form = store.create_form("owner", second.id, "Formal")
+    front_path = f"/api/systems/{system_id}/front"
+    async with httpx.AsyncClient(transport=transport, base_url="http://test", cookies=cookie()) as client:
+        both = await client.put(front_path, json={"fronters": [
+            {"memberId": second.id, "formId": form.id}, {"memberId": first.id}]})
+        assert both.status_code == 200
+        assert both.json() == {"memberId": second.id, "formId": form.id, "fronters": [
+            {"memberId": second.id, "formId": form.id}, {"memberId": first.id, "formId": None}]}
+        assert (await client.get(front_path)).json() == both.json()
+
+        system = (await client.get(f"/api/systems/{system_id}")).json()
+        assert system["front"] == both.json()
+        fronting = {member["id"] for member in system["members"] if member["fronting"]}
+        assert fronting == {first.id, second.id}
+
+        # A form must belong to the member it is listed with, and nothing changes otherwise.
+        wrong = await client.put(front_path, json={"fronters": [{"memberId": first.id, "formId": form.id}]})
+        assert wrong.status_code == 404
+        twice = await client.put(front_path, json={"fronters": [{"memberId": first.id},
+                                                                 {"memberId": first.id}]})
+        assert twice.status_code == 422
+        mixed = await client.put(front_path, json={"memberId": first.id, "fronters": []})
+        assert mixed.status_code == 422
+        assert (await client.get(front_path)).json() == both.json()
+
+        cleared = await client.put(front_path, json={"fronters": []})
+        assert cleared.json() == {"memberId": None, "formId": None, "fronters": []}
 
 
 @pytest.mark.asyncio

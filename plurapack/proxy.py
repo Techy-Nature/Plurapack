@@ -408,8 +408,10 @@ class ProxyService:
                 return None
             member = self.store.proxy_identity(message.author_id, autoproxy.member.id) or autoproxy.member
             if autoproxy.autofront:
-                front = self.store.current_front(message.author_id)
-                if front and front.member.id == autoproxy.member.id and front.form:
+                # Autofront follows the first fronter; use the form they front as.
+                front = next((front for front in self.store.current_fronts(message.author_id)
+                              if front.member.id == autoproxy.member.id), None)
+                if front and front.form:
                     member = self.store.proxy_identity(message.author_id, front.form.id) or member
             body = message.content.strip()
         member = replace(member, name=self.store.proxy_name(

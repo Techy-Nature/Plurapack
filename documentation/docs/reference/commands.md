@@ -21,7 +21,9 @@ Examples use the default `p;` prefix. Every command also works with `pk;`, `tul;
 | `formpronouns FORM [PRONOUNS]` | `fp` | Override form pronouns, or restore inheritance by omitting the value. |
 | `systemtag [TAG]` | `st` | Set the tag shown after member and form names, or clear it. |
 | `systemtagshow SCOPE on\|off\|default` | `ts` | Set system visibility or a server/channel override. |
-| `front MEMBER_OR_FORM` | `fr`, `switch`, `sw` | Switch the current member and optional form. |
+| `front [MEMBER_OR_FORM...]` | `fr`, `switch`, `sw` | Show who is fronting, or switch to one or more members or forms. Name several to co-front. |
+| `front add\|remove MEMBER_OR_FORM...` | `fr +`, `fr -` | Add or take out co-fronters without replacing the rest. |
+| `front out` | `fr clear` | Clear the front. |
 | `autoproxy MEMBER\|on\|off` | `ap` | Proxy untagged messages as a member, or as whoever is fronting with `on`; Off by default. |
 | `autofront on\|off` | `af` | Make autoproxy follow whoever is fronting, or stop following. |
 | `color MEMBER HEX` | `c` | Set a six-digit username color. |

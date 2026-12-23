@@ -31,6 +31,7 @@ from .browser_audio import BrowserAudioStore
 from .storage import Group, Member, Store, System
 from .subtext import markdown_to_stoat_subtext, stoat_subtext_to_markdown
 from .api_commands import privacy_reply, token_reply
+from .front_commands import front_reply
 from .login import LoginError, LoginService
 from .transfer import TransferError, export_system as create_export, import_system as apply_import
 from .config import (StorageConfigurationError, resolve_database_path,
@@ -106,7 +107,8 @@ COMMAND_HELP = {
     "formpronouns": ("fp", "FORM [PRONOUNS]", "Set or inherit form pronouns."),
     "systemtag": ("st", "[TAG]", "Set or clear the system name tag."),
     "systemtagshow": ("ts", "SCOPE on|off|default", "Control system tag visibility."),
-    "front": ("fr", "MEMBER_OR_FORM", "Switch the current member and form."),
+    "front": ("fr", "[MEMBER_OR_FORM...] | add|remove MEMBER_OR_FORM... | out",
+              "Show or switch who is fronting; name several members to co-front."),
     "autoproxy": ("ap", "MEMBER|on|off", "Configure untagged-message proxying; on follows the front."),
     "autofront": ("af", "on|off", "Make autoproxy follow front switches."),
     "edit": (
@@ -1887,20 +1889,9 @@ def create_bot(prefix: str, database: str) -> Any:
         await ctx.send(f"All proxy tags for **{configured.display_name}** are cleared.")
 
     @bot.command(aliases=[COMMAND_SHORTCUTS["front"], *COMMAND_ALIASES["front"]])
-    async def front(ctx: commands.Context, selector: str) -> None:
-        """Switch by member selector or form ID, resolving forms to their member."""
-        try:
-            selected = store.switch_front(ctx.author.id, selector)
-        except (PermissionError, ValueError) as error:
-            await ctx.send(str(error))
-            return
-        if selected.form:
-            await ctx.send(
-                f"Front switched to **{selected.member.name}** as **{selected.form.display_name}** "
-                f"(form `{selected.form.id}`, member `{selected.member.id}`)."
-            )
-        else:
-            await ctx.send(f"Front switched to **{selected.member.name}** (`{selected.member.id}`).")
+    async def front(ctx: commands.Context, *, arguments: str = "") -> None:
+        """Show the front, switch it (several members co-front), add, remove, or clear."""
+        await ctx.send(front_reply(store, ctx.author.id, arguments, prefix))
 
     @bot.command(aliases=[COMMAND_SHORTCUTS["defaultform"]])
     async def defaultform(ctx: commands.Context, member_selector: str,

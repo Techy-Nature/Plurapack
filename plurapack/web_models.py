@@ -169,9 +169,26 @@ class FormPatch(APIModel):
         return value
 
 
+class FronterChoice(APIModel):
+    """One co-fronter: a member, optionally as one of their forms."""
+    member_id: str = Field(alias="memberId", pattern=r"^[0-9a-f]{5}$")
+    form_id: str | None = Field(None, alias="formId", pattern=r"^[0-9a-f]{5}$")
+
+
 class FrontUpdate(APIModel):
+    """Either one member (the older single-fronter shape) or a whole ``fronters`` list.
+
+    An empty ``fronters`` list, like ``memberId: null``, clears the front.
+    """
     member_id: str | None = Field(None, alias="memberId", pattern=r"^[0-9a-f]{5}$")
     form_id: str | None = Field(None, alias="formId", pattern=r"^[0-9a-f]{5}$")
+    fronters: list[FronterChoice] | None = Field(None, max_length=100)
+
+    @model_validator(mode="after")
+    def one_shape(self) -> "FrontUpdate":
+        if self.fronters is not None and (self.member_id is not None or self.form_id is not None):
+            raise ValueError("send either fronters or memberId/formId, not both")
+        return self
 
 
 class GroupCreate(APIModel):

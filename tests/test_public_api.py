@@ -134,6 +134,55 @@ async def test_public_fronters_hide_private_members(system):
         assert fronters[0]["formId"] == store.forms_for_member(nova.id)[0].id
 
 
+async def test_public_fronters_list_every_public_co_fronter(system):
+    store, system_id, nova, kellin, _ = system
+    store.configure_system_privacy("owner", "system", True)
+    store.configure_system_privacy("owner", "front", True)
+    store.configure_member_privacy("owner", "Nova", public=True)
+    extra = store.add_member("owner", "Juniper", "j:", "")
+    store.configure_member_privacy("owner", "Juniper", public=True, hide=["forms"])
+    sea = store.create_form("owner", extra.id, "Sea")
+    store.switch_fronts("owner", ["Starry", kellin.id, sea.id])
+    async with client_for(store) as client:
+        fronters = (await client.get(f"/api/v1/systems/{system_id}/fronters")).json()["fronters"]
+    # Kellin is private, so only the public co-fronters show, in order;
+    # Juniper's form is hidden by their own privacy settings.
+    assert [fronter["member"]["id"] for fronter in fronters] == [nova.id, extra.id]
+    assert fronters[0]["formId"] == store.forms_for_member(nova.id)[0].id
+    assert fronters[1]["formId"] is None
+
+
+async def test_write_token_sets_adds_and_removes_co_fronters(system):
+    store, system_id, nova, kellin, _ = system
+    _, secret = store.create_api_token("owner", "write", "Switcher")
+    form = store.forms_for_member(nova.id)[0]
+    async with client_for(store) as client:
+        url = f"/api/v1/systems/{system_id}/fronters"
+        both = await client.put(url, json={"fronters": [{"memberId": kellin.id}, {"formId": form.id}]},
+                                headers=bearer(secret))
+        assert both.status_code == 200
+        assert [f["member"]["id"] for f in both.json()["fronters"]] == [kellin.id, nova.id]
+        assert both.json()["fronters"][1]["formId"] == form.id
+
+        removed = await client.delete(f"{url}/{kellin.id}", headers=bearer(secret))
+        assert [f["member"]["id"] for f in removed.json()["fronters"]] == [nova.id]
+        assert (await client.delete(f"{url}/{kellin.id}", headers=bearer(secret))).status_code == 422
+
+        added = await client.post(url, json={"memberId": kellin.id}, headers=bearer(secret))
+        assert [f["member"]["id"] for f in added.json()["fronters"]] == [nova.id, kellin.id]
+
+        twice = await client.put(url, json={"fronters": [{"memberId": kellin.id}, {"memberId": kellin.id}]},
+                                 headers=bearer(secret))
+        assert twice.status_code == 422
+        mixed = await client.put(url, json={"memberId": kellin.id, "fronters": []}, headers=bearer(secret))
+        assert mixed.status_code == 422
+        assert [front.member.id for front in store.current_fronts("owner")] == [nova.id, kellin.id]
+
+        cleared = await client.put(url, json={"fronters": []}, headers=bearer(secret))
+        assert cleared.json() == {"fronters": []}
+        assert store.current_fronts("owner") == []
+
+
 async def test_private_token_sees_its_own_system_only(system, tmp_path):
     store, system_id, nova, kellin, group = system
     other_id = store.create_system("other", "Elsewhere")

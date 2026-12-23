@@ -79,7 +79,8 @@ def voice_shortcuts_json(store: Store, member: Member, forms: list[Form]) -> lis
             for form_id, form_name, tags in owners for tag, voice in tags]
 
 
-def member_json(store: Store, member: Member, front: Front | None = None) -> dict[str, Any]:
+def member_json(store: Store, member: Member,
+                front: Front | list[Front] | None = None) -> dict[str, Any]:
     forms = store.forms_for_member(member.id)
     return {"id": member.id, "systemId": member.system_id, "name": member.name,
             "alias": member.alias, "pronouns": member.pronouns, "color": member.color or "#7765A8",
@@ -88,7 +89,7 @@ def member_json(store: Store, member: Member, front: Front | None = None) -> dic
             "proxyTags": [tag.__dict__ for tag in store.proxy_tags(member_id=member.id)],
             "banner": member.banner,
             "defaultFormId": member.default_form_id,
-            "fronting": bool(front and front.member.id == member.id),
+            "fronting": any(item.member.id == member.id for item in _front_list(front)),
             "forms": [form_json(form, store) for form in forms],
             "voice": {"configured": member.voice_reference is not None,
                       "selectedType": selected_voice_type(store, member),
@@ -109,7 +110,7 @@ def group_json(store: Store, account_id: str, group: Group) -> dict[str, Any]:
 
 
 def system_json(store: Store, account_id: str, system: System) -> dict[str, Any]:
-    front, autoproxy = store.current_front(account_id), store.autoproxy(account_id)
+    front, autoproxy = store.current_fronts(account_id), store.autoproxy(account_id)
     active_group = store.active_group(account_id)
     return {"id": system.id, "displayName": system.display_name, "name": system.display_name,
             "description": system.description, "logo": system.logo, "banner": system.banner, "tag": system.system_tag,
@@ -132,9 +133,20 @@ def voice_mutes_json(store: Store, account_id: str) -> dict[str, Any]:
             "allGroupChats": "*" in chats}
 
 
-def front_json(front: Front | None) -> dict[str, Any]:
-    return {"memberId": front.member.id if front else None,
-            "formId": front.form.id if front and front.form else None}
+def _front_list(front: Front | list[Front] | None) -> list[Front]:
+    if front is None:
+        return []
+    return [front] if isinstance(front, Front) else list(front)
+
+
+def front_json(front: Front | list[Front] | None) -> dict[str, Any]:
+    """Every fronter in order, plus the first one's IDs for older single-fronter clients."""
+    fronts = _front_list(front)
+    primary = fronts[0] if fronts else None
+    return {"memberId": primary.member.id if primary else None,
+            "formId": primary.form.id if primary and primary.form else None,
+            "fronters": [{"memberId": item.member.id, "formId": item.form.id if item.form else None}
+                         for item in fronts]}
 
 
 def api_token_json(token: ApiToken) -> dict[str, Any]:
@@ -484,7 +496,7 @@ def create_app(store: Store | None = None, static_root: Path | None = ROOT,
     async def list_members(system_id: str, user: WebUser = Depends(require_authenticated_user),
                            store: Store = Depends(db)) -> list[dict[str, Any]]:
         await authorized(system_id, user, store)
-        front = await run(store.current_front, user.id)
+        front = await run(store.current_fronts, user.id)
         return [await run(member_json, store, member, front)
                 for member in await run(store.members_for_system, system_id)]
 
@@ -507,7 +519,7 @@ def create_app(store: Store | None = None, static_root: Path | None = ROOT,
                          user: WebUser = Depends(require_authenticated_user),
                          store: Store = Depends(db)) -> dict[str, Any]:
         member = await owned_member(system_id, member_id, user, store)
-        return await run(member_json, store, member, await run(store.current_front, user.id))
+        return await run(member_json, store, member, await run(store.current_fronts, user.id))
 
     @app.patch("/api/systems/{system_id}/members/{member_id}")
     async def patch_member(system_id: str, member_id: str, body: MemberPatch,
@@ -528,7 +540,7 @@ def create_app(store: Store | None = None, static_root: Path | None = ROOT,
         changes = {key: str(value) if key in {"avatar", "banner"} and value else value for key, value in changes.items()}
         if changes:
             member = await run(store.update_member, user.id, member.id, **changes)
-        return await run(member_json, store, member, await run(store.current_front, user.id))
+        return await run(member_json, store, member, await run(store.current_fronts, user.id))
 
     @app.delete("/api/systems/{system_id}/members/{member_id}", status_code=204)
     async def remove_member(system_id: str, member_id: str,
@@ -673,7 +685,7 @@ def create_app(store: Store | None = None, static_root: Path | None = ROOT,
         member = await owned_member(system_id, member_id, user, store)
         tags = [ProxyTag(tag.prefix, tag.suffix) for tag in body.proxy_tags]
         await run(store.replace_proxy_tags, user.id, member_id, tags)
-        return await run(member_json, store, member, await run(store.current_front, user.id))
+        return await run(member_json, store, member, await run(store.current_fronts, user.id))
 
     @app.post("/api/systems/{system_id}/members/{member_id}/forms/{form_id}/proxy-tags", status_code=201)
     async def add_form_proxy_tag(system_id: str, member_id: str, form_id: str, body: ProxyTagUpdate,
@@ -713,13 +725,28 @@ def create_app(store: Store | None = None, static_root: Path | None = ROOT,
     async def get_front(system_id: str, user: WebUser = Depends(require_authenticated_user),
                         store: Store = Depends(db)) -> dict[str, Any]:
         await authorized(system_id, user, store)
-        return front_json(await run(store.current_front, user.id))
+        return front_json(await run(store.current_fronts, user.id))
 
     @app.put("/api/systems/{system_id}/front")
     async def put_front(system_id: str, body: FrontUpdate,
                         user: WebUser = Depends(require_authenticated_user),
                         store: Store = Depends(db)) -> dict[str, Any]:
         await authorized(system_id, user, store)
+        if body.fronters is not None:
+            # Check every member and form belongs to this system before changing anything.
+            selectors = []
+            for choice in body.fronters:
+                await owned_member(system_id, choice.member_id, user, store)
+                if choice.form_id:
+                    await owned_form(system_id, choice.member_id, choice.form_id, user, store)
+                selectors.append(choice.form_id or choice.member_id)
+            if not selectors:
+                await run(store.clear_front, user.id)
+                return front_json(None)
+            try:
+                return front_json(await run(store.switch_fronts, user.id, selectors))
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from error
         if body.member_id is None:
             if body.form_id is not None:
                 raise HTTPException(422, "formId requires memberId")
@@ -730,7 +757,7 @@ def create_app(store: Store | None = None, static_root: Path | None = ROOT,
         if body.form_id:
             await owned_form(system_id, body.member_id, body.form_id, user, store)
             selector = body.form_id
-        return front_json(await run(store.switch_front, user.id, selector))
+        return front_json(await run(store.switch_fronts, user.id, [selector]))
 
     async def set_voice_mute(system_id: str, kind: str, target_id: str, muted: bool,
                              user: WebUser, store: Store) -> dict[str, Any]:

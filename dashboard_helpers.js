@@ -179,7 +179,22 @@
     return fallback;
   }
 
-  return { PROFILE_FIELDS, VOICE_MODES, TOKEN_SCOPES, nextFormName, nextMemberName, initialView,
+  // Co-fronting: the dashboard sends the whole front as an ordered list, so
+  // adding or removing one member keeps everyone else (and their forms).
+  function frontFronters(front) {
+    return (front?.fronters || []).map((fronter) => (
+      fronter.formId ? { memberId: fronter.memberId, formId: fronter.formId } : { memberId: fronter.memberId }
+    ));
+  }
+
+  function frontPayload(front, memberId, fronting) {
+    const current = frontFronters(front);
+    if (!fronting) return { fronters: current.filter((fronter) => fronter.memberId !== memberId) };
+    if (current.some((fronter) => fronter.memberId === memberId)) return { fronters: current };
+    return { fronters: [...current, { memberId }] };
+  }
+
+  return { PROFILE_FIELDS, VOICE_MODES, frontFronters, frontPayload, TOKEN_SCOPES, nextFormName, nextMemberName, initialView,
     selectSystem, selectMember, selectGroup, selectTokens, selectForm, apiTokensEndpoint, tokenScope,
     VOICE_MUTE_KINDS, voiceMuteEndpoint, voiceMuteIdError,
     formatTimestamp, appLauncherUrl, memberEndpoint, formEndpoint, groupEndpoint,

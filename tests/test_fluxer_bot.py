@@ -145,7 +145,7 @@ async def test_fluxer_profile_form_front_and_link_commands_share_storage(tmp_pat
     form = store.forms_for_member(created.id)[0]
     await commands["formproxy"](owner, form.id, "{", "}")
     await commands["formpronouns"](owner, form.id, value="")
-    await commands["front"](owner, form.id)
+    await commands["front"](owner, arguments=form.id)
     await commands["autoproxy"](owner, "Riv")
     await commands["autofront"](owner, "on")
     await commands["voiceformat"](owner, "Riv", "on", "skip")
@@ -183,9 +183,9 @@ async def test_fluxer_autoproxy_on_follows_whoever_is_fronting(tmp_path, monkeyp
     assert store.autoproxy("123").autofront is True
     assert "next front switch" in replies[-1]
 
-    await commands["front"](owner, river.id)
+    await commands["front"](owner, arguments=river.id)
     assert store.autoproxy("123").member.id == river.id
-    await commands["front"](owner, sky.id)
+    await commands["front"](owner, arguments=sky.id)
     assert store.autoproxy("123").member.id == sky.id
 
     await commands["autofront"](owner, "off")
@@ -195,6 +195,30 @@ async def test_fluxer_autoproxy_on_follows_whoever_is_fronting(tmp_path, monkeyp
 
     await commands["autoproxy"](owner, "off")
     assert replies[-1] == "Autoproxy is Off."
+
+
+async def test_fluxer_front_takes_several_members_at_once(tmp_path, monkeypatch):
+    database = tmp_path / "co-front.sqlite3"
+    commands = make_fluxer_commands(monkeypatch, database)
+    store = Store(database)
+    replies = []
+
+    async def send(message, **kwargs): replies.append(message)
+    owner = SimpleNamespace(author=SimpleNamespace(id=123), send=send)
+    store.create_system("123", "Crew")
+    river = store.add_member("123", "River", "[r]", "")
+    sky = store.add_member("123", "Sky", "[s]", "")
+
+    await commands["front"](owner, arguments="River Sky")
+    assert [front.member.id for front in store.current_fronts("123")] == [river.id, sky.id]
+    assert replies[-1] == "Front switched to **River** and **Sky**, co-fronting."
+    await commands["sw"](owner, arguments="remove River")
+    assert [front.member.id for front in store.current_fronts("123")] == [sky.id]
+    await commands["fr"](owner, arguments="add River")
+    await commands["front"](owner)
+    assert replies[-1].startswith("Fronting now (2):\n1. **Sky**")
+    await commands["front"](owner, arguments="out")
+    assert store.current_fronts("123") == []
 
 
 async def test_fluxer_info_can_show_a_group_and_its_members(tmp_path, monkeypatch):

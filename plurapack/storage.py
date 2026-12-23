@@ -307,10 +307,14 @@ class Store:
                     nickname TEXT,
                     UNIQUE(member_id, display_name)
                 );
+                -- One row per member fronting; position keeps the order they were
+                -- listed in, and the first one is the primary fronter.
                 CREATE TABLE IF NOT EXISTS current_fronts (
-                    system_id TEXT PRIMARY KEY REFERENCES systems(id) ON DELETE CASCADE,
+                    system_id TEXT NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
                     member_id TEXT NOT NULL REFERENCES members(id),
-                    form_id TEXT REFERENCES forms(id)
+                    form_id TEXT REFERENCES forms(id),
+                    position INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(system_id, member_id)
                 );
                 CREATE TABLE IF NOT EXISTS autoproxy_settings (
                     system_id TEXT PRIMARY KEY REFERENCES systems(id) ON DELETE CASCADE,
@@ -501,6 +505,21 @@ class Store:
                 )""")
                 db.execute("INSERT INTO api_tokens SELECT * FROM api_tokens_read_only")
                 db.execute("DROP TABLE api_tokens_read_only")
+            front_columns = {row[1] for row in db.execute("PRAGMA table_info(current_fronts)")}
+            if "position" not in front_columns:
+                # Before co-fronting the table held one fronter per system, keyed by
+                # system. Rebuild it keyed by system and member, keeping every front.
+                db.execute("ALTER TABLE current_fronts RENAME TO current_fronts_single")
+                db.execute("""CREATE TABLE current_fronts (
+                    system_id TEXT NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+                    member_id TEXT NOT NULL REFERENCES members(id),
+                    form_id TEXT REFERENCES forms(id),
+                    position INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(system_id, member_id)
+                )""")
+                db.execute("""INSERT INTO current_fronts(system_id,member_id,form_id,position)
+                    SELECT system_id,member_id,form_id,0 FROM current_fronts_single""")
+                db.execute("DROP TABLE current_fronts_single")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS member_system_alias ON members(system_id, alias) WHERE alias IS NOT NULL")
             # Seed the normalized table when opening an older database. The
             # legacy columns remain as the primary tag for API compatibility.
@@ -631,8 +650,7 @@ class Store:
                 db.execute("DELETE FROM current_fronts WHERE system_id=?", (system_id,))
                 # A front-following autoproxy follows an empty front too, so it
                 # stops proxying until someone switches in again.
-                db.execute("""UPDATE autoproxy_settings SET member_id=NULL
-                    WHERE system_id=? AND autofront=1""", (system_id,))
+                self._follow_front(db, system_id)
 
     def create_system(self, account_id: str, name: str, description: str = "") -> str:
         description = description.strip()
@@ -870,6 +888,8 @@ class Store:
             db.execute("DELETE FROM proxied_messages WHERE member_id=?", (member.id,))
             db.execute("DELETE FROM current_fronts WHERE member_id=?", (member.id,))
             db.execute("UPDATE autoproxy_settings SET member_id=NULL WHERE member_id=?", (member.id,))
+            # A front-following autoproxy moves on to whoever is still fronting.
+            self._follow_front(db, member.system_id)
             db.execute("DELETE FROM members WHERE id=?", (member.id,))
         return member
 
@@ -1487,8 +1507,8 @@ class Store:
             return self.proxy_identity(account_id, member.default_form_id)
         return member
 
-    def switch_front(self, account_id: str, selector: str) -> Front:
-        """Persist a front, using a member's default unless a form was explicit."""
+    def _front_selected(self, account_id: str, selector: str) -> Front:
+        """Resolve a member or form selector, using a member's default form unless a form was explicit."""
         selected_form = self.form_selected(account_id, selector)
         if selected_form:
             form, member = selected_form
@@ -1497,16 +1517,86 @@ class Store:
             form = (self.form_selected(account_id, member.default_form_id)[0]
                     if member and member.default_form_id else None)
         if member is None:
-            raise PermissionError("Member or form not found or not owned by this account.")
+            raise PermissionError(f"Member or form `{selector}` not found or not owned by this account.")
+        return Front(member, form)
+
+    def _fronts_selected(self, account_id: str, selectors: Iterable[str]) -> list[Front]:
+        """Resolve several selectors, refusing an empty list or one member twice."""
+        fronts: list[Front] = []
+        for selector in selectors:
+            front = self._front_selected(account_id, selector)
+            if any(existing.member.id == front.member.id for existing in fronts):
+                raise ValueError(f"**{front.member.name}** is listed more than once.")
+            fronts.append(front)
+        if not fronts:
+            raise ValueError("Name at least one member or form.")
+        return fronts
+
+    @staticmethod
+    def _follow_front(db: sqlite3.Connection, system_id: str) -> None:
+        """Point a front-following autoproxy at the first fronter, or at nobody."""
+        db.execute("""UPDATE autoproxy_settings SET member_id=(
+                SELECT member_id FROM current_fronts WHERE system_id=?
+                ORDER BY position, rowid LIMIT 1)
+            WHERE system_id=? AND autofront=1""", (system_id, system_id))
+
+    def switch_front(self, account_id: str, selector: str) -> Front:
+        """Make one member (or form) the whole front, replacing everyone else."""
+        return self.switch_fronts(account_id, [selector])[0]
+
+    def switch_fronts(self, account_id: str, selectors: Iterable[str]) -> list[Front]:
+        """Replace the whole front with these members, in the order given.
+
+        The first one listed is the primary fronter, which a front-following
+        autoproxy uses.
+        """
+        fronts = self._fronts_selected(account_id, selectors)
+        system_id = fronts[0].member.system_id
         with self.connect() as db:
-            db.execute("""INSERT INTO current_fronts(system_id,member_id,form_id) VALUES (?,?,?)
-                ON CONFLICT(system_id) DO UPDATE SET member_id=excluded.member_id, form_id=excluded.form_id""",
-                (member.system_id, member.id, form.id if form else None))
+            db.execute("DELETE FROM current_fronts WHERE system_id=?", (system_id,))
+            db.executemany("""INSERT INTO current_fronts(system_id,member_id,form_id,position)
+                VALUES (?,?,?,?)""", [(system_id, front.member.id, front.form.id if front.form else None,
+                                       position) for position, front in enumerate(fronts)])
             # Fronting and autoproxy remain independent unless the system has
             # explicitly opted into autofront.
-            db.execute("""UPDATE autoproxy_settings SET member_id=?
-                WHERE system_id=? AND autofront=1""", (member.id, member.system_id))
-        return Front(member, form)
+            self._follow_front(db, system_id)
+        return self.current_fronts(account_id)
+
+    def add_fronters(self, account_id: str, selectors: Iterable[str]) -> list[Front]:
+        """Add co-fronters after whoever is already fronting.
+
+        Someone already fronting keeps their place; naming a form for them
+        switches them to that form.
+        """
+        fronts = self._fronts_selected(account_id, selectors)
+        system_id = fronts[0].member.system_id
+        with self.connect() as db:
+            last = db.execute("SELECT coalesce(max(position), -1) FROM current_fronts WHERE system_id=?",
+                              (system_id,)).fetchone()[0]
+            for offset, front in enumerate(fronts, 1):
+                db.execute("""INSERT INTO current_fronts(system_id,member_id,form_id,position)
+                    VALUES (?,?,?,?) ON CONFLICT(system_id,member_id) DO UPDATE SET
+                    form_id=excluded.form_id""",
+                           (system_id, front.member.id, front.form.id if front.form else None,
+                            last + offset))
+            self._follow_front(db, system_id)
+        return self.current_fronts(account_id)
+
+    def remove_fronters(self, account_id: str, selectors: Iterable[str]) -> list[Front]:
+        """Take members out of the front and keep everyone else fronting."""
+        fronts = self._fronts_selected(account_id, selectors)
+        system_id = fronts[0].member.system_id
+        with self.connect() as db:
+            fronting = {row[0] for row in db.execute(
+                "SELECT member_id FROM current_fronts WHERE system_id=?", (system_id,))}
+            missing = [front.member.name for front in fronts if front.member.id not in fronting]
+            if missing:
+                raise ValueError(f"**{'**, **'.join(missing)}** {'is' if len(missing) == 1 else 'are'} "
+                                 "not fronting.")
+            db.executemany("DELETE FROM current_fronts WHERE system_id=? AND member_id=?",
+                           [(system_id, front.member.id) for front in fronts])
+            self._follow_front(db, system_id)
+        return self.current_fronts(account_id)
 
     def configure_default_form(self, account_id: str, member_selector: str,
                                form_selector: str | None) -> Member:
@@ -1527,17 +1617,27 @@ class Store:
                        (form.id if form else None, member.id))
         return self.member_selected(account_id, member.id)  # type: ignore[return-value]
 
-    def current_front(self, account_id: str) -> Front | None:
+    def current_fronts(self, account_id: str) -> list[Front]:
+        """Everyone fronting for this account's system, primary fronter first."""
         system_id = self.system_for(account_id)
         if not system_id:
-            return None
+            return []
         with self.connect() as db:
-            row = db.execute("SELECT member_id,form_id FROM current_fronts WHERE system_id=?", (system_id,)).fetchone()
-        if not row:
-            return None
-        member = self.member_selected(account_id, str(row["member_id"]))
-        form = self.form_selected(account_id, str(row["form_id"]))[0] if row["form_id"] else None
-        return Front(member, form) if member else None
+            rows = db.execute("""SELECT member_id,form_id FROM current_fronts WHERE system_id=?
+                ORDER BY position, rowid""", (system_id,)).fetchall()
+        fronts: list[Front] = []
+        for row in rows:
+            member = self.member_selected(account_id, str(row["member_id"]))
+            if member is None:
+                continue
+            form = self.form_selected(account_id, str(row["form_id"]))[0] if row["form_id"] else None
+            fronts.append(Front(member, form))
+        return fronts
+
+    def current_front(self, account_id: str) -> Front | None:
+        """The primary (first listed) fronter, kept for single-fronter callers."""
+        fronts = self.current_fronts(account_id)
+        return fronts[0] if fronts else None
 
     def configure_autoproxy(self, account_id: str, selector: str | None) -> Autoproxy:
         """Pin autoproxy to one member, or turn it off, without changing the front.
@@ -2205,18 +2305,24 @@ class Store:
                        (group.id, int(public)))
         return group
 
-    def system_front(self, system_id: str) -> Front | None:
-        """Return a system's current front by system ID rather than by owner account."""
+    def system_fronts(self, system_id: str) -> list[Front]:
+        """Return a system's fronters by system ID rather than by owner account."""
         with self.connect() as db:
-            row = db.execute("SELECT member_id,form_id FROM current_fronts WHERE system_id=?",
-                             (system_id,)).fetchone()
-        if not row:
-            return None
-        member = self.public_member_by_id(str(row["member_id"]))
-        if member is None or member.system_id != system_id:
-            return None
-        selected = self.public_form_by_id(str(row["form_id"])) if row["form_id"] else None
-        return Front(member, selected[0] if selected else None)
+            rows = db.execute("""SELECT member_id,form_id FROM current_fronts WHERE system_id=?
+                ORDER BY position, rowid""", (system_id,)).fetchall()
+        fronts: list[Front] = []
+        for row in rows:
+            member = self.public_member_by_id(str(row["member_id"]))
+            if member is None or member.system_id != system_id:
+                continue
+            selected = self.public_form_by_id(str(row["form_id"])) if row["form_id"] else None
+            fronts.append(Front(member, selected[0] if selected else None))
+        return fronts
+
+    def system_front(self, system_id: str) -> Front | None:
+        """The primary fronter by system ID, kept for single-fronter callers."""
+        fronts = self.system_fronts(system_id)
+        return fronts[0] if fronts else None
 
     @staticmethod
     def _api_token(row: sqlite3.Row) -> ApiToken:

@@ -55,6 +55,7 @@ from .login import LoginError, LoginService
 from .proxy import EditCommandError, Incoming, ProxyService, ReplyQuote, carried_reply_quote, command_prefixes, reply_quote
 from .storage import Group, Member, Store, System
 from .api_commands import privacy_reply, token_reply
+from .front_commands import front_reply
 from .transfer import TransferError, export_system as create_export, import_system as apply_import
 from .config import resolve_voice_max_reference_seconds
 
@@ -675,8 +676,8 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
                 await ctx.send(f"Default form for **{configured.name}** is **{form.display_name}** (`{configured.default_form_id}`).")
             else: await ctx.send(f"Default form for **{configured.name}** is cleared.")
 
-    async def front_command(ctx: Any, selector: str) -> None:
-        await run(ctx, lambda: store.switch_front(account(ctx), selector), lambda f: (f"Front switched to **{f.member.name}** as **{f.form.display_name}** (form `{f.form.id}`, member `{f.member.id}`)." if f.form else f"Front switched to **{f.member.name}** (`{f.member.id}`)."))
+    async def front_command(ctx: Any, *, arguments: str = "") -> None:
+        await ctx.send(front_reply(store, account(ctx), arguments, prefix))
 
     async def autoproxy_command(ctx: Any, selector: str) -> None:
         if selector.casefold() in AUTOPROXY_FOLLOW_FRONT:
