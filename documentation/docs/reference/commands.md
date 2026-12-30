@@ -9,11 +9,11 @@ Examples use the default `p;` prefix. Every command also works with `pk;`, `tul;
 | `member NAME PREFIX [SUFFIX] [--avatar URL\|--a URL] [DESCRIPTION]` | `m` | Add a member and proxy tag, with an optional avatar and description. |
 | `avatar --member MEMBER [URL]\|--form FORM [URL]\|--group GROUP [URL]\|--system [URL]` | `av` | Change a member, form, group, or system avatar. Target shortcuts are `-m`, `-f`, `-g`, and `-s`. Leave out the URL and attach an image if [image uploads](../getting-started/install.md#optional-image-uploads) are enabled. Attached images are uploaded anonymously and **cannot be deleted**; to keep that control, upload at <https://freeimage.host> yourself and give the link. |
 | `banner --member MEMBER [URL]\|--form FORM [URL]\|--group GROUP [URL]\|--system [URL]` | `bn` | Change a member, form, group, or system banner. Target shortcuts match `avatar`. Attach an image instead of a URL when uploads are enabled (anonymous and permanent, like `avatar`). |
-| `memberproxy MEMBER [PREFIX] [SUFFIX]` | `mt` | Add a member tag, or list tags by omitting the prefix. |
+| `memberproxy MEMBER [PREFIX] [SUFFIX]` | `mt` | Add a member tag, or list tags by omitting the tag. Use `text-a` for a suffix with no prefix. |
 | `memberproxy-clear MEMBER` | `mc` | Clear all proxy tags from a member. |
 | `alias MEMBER [ALIAS]` | `a` | Set or clear a short selector. |
 | `form MEMBER DISPLAY_NAME [PICTURE_URL] [SOMA]` | `f` | Create an alternate presentation. |
-| `formproxy FORM [PREFIX] [SUFFIX]` | `ft` | Add a form-specific proxy tag, or list tags by omitting the prefix. |
+| `formproxy FORM [PREFIX] [SUFFIX]` | `ft` | Add a form-specific proxy tag, or list tags by omitting the tag. Use `text-a` for a suffix with no prefix. |
 | `formproxy-clear FORM` | `fc` | Clear all proxy tags from a form. |
 | `formnickname FORM [NICKNAME]` | `fn` | Set or clear a form nickname. It must be unique in your system, ignoring capitalization. |
 | `defaultform MEMBER [FORM_OR_OFF]` | `df` | Set a member's default form, or clear it with `off`. |

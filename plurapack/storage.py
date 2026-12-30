@@ -82,11 +82,13 @@ def strip_proxy_tag(content: str, prefix: str, suffix: str = "", *,
                     ignore_case: bool = False) -> str | None:
     """Return the trimmed body when *content* uses this proxy tag, else ``None``.
 
-    Invisible characters around the message are ignored first, so a trailing space
-    left by a phone keyboard does not stop a suffix like ``-a`` from matching.
-    With *ignore_case*, ``A-text`` matches the tag ``a-``.
+    A tag may have a prefix, a suffix, or both, so ``hello-a`` uses the
+    suffix-only tag ``text-a``. Invisible characters around the message are
+    ignored first, so a trailing space left by a phone keyboard does not stop a
+    suffix like ``-a`` from matching. With *ignore_case*, ``A-text`` matches the
+    tag ``a-``. A message that is only the tag has no body and is not proxied.
     """
-    if not prefix:
+    if not prefix and not suffix:
         return None
     content = content.strip(_INVISIBLE_EDGES)
     for start in _tag_spellings(prefix):
@@ -95,10 +97,35 @@ def strip_proxy_tag(content: str, prefix: str, suffix: str = "", *,
         rest = content[len(start):]
         if not suffix:
             return rest.strip() or None
-        for end in _tag_spellings(suffix):
+        # Longest spelling first: "hi \-a" must lose the whole escaped "\-a", not
+        # leave a stray backslash behind after matching the plain "-a".
+        for end in sorted(_tag_spellings(suffix), key=len, reverse=True):
             if _ends_with(rest, end, ignore_case):
                 return rest[:len(rest) - len(end)].strip() or None
     return None
+
+# The placeholder people type for the message body, as in ``a:text`` or ``text-a``.
+# "text" only counts when it is not part of a longer word, so a prefix like
+# ``context:`` is never split.
+_TEXT_PLACEHOLDER = re.compile(r"(?<![^\W_])text(?![^\W_])", re.IGNORECASE)
+
+
+def proxy_tag_arguments(first: str, second: str = "") -> tuple[str, str]:
+    """Turn command arguments into a ``(prefix, suffix)`` pair.
+
+    ``PREFIX [SUFFIX]`` is used as typed. A single argument written as a
+    template, the way Plurapack shows tags back (``text-a``, ``a:text``,
+    ``[text]``), is split around ``text`` so a suffix-only tag can be typed.
+    An argument without ``text``, or with it more than once, stays a prefix.
+    """
+    first, second = (first or "").strip(), (second or "").strip()
+    if second or len(_TEXT_PLACEHOLDER.findall(first)) != 1:
+        return first, second
+    prefix, suffix = (part.strip() for part in _TEXT_PLACEHOLDER.split(first, maxsplit=1))
+    if not prefix and not suffix:
+        return first, second
+    return prefix, suffix
+
 
 @dataclass(frozen=True)
 class Member:
@@ -919,6 +946,10 @@ class Store:
         system_id = self.system_for(account_id)
         if not system_id:
             raise PermissionError("Create a system first.")
+        prefix, suffix = (prefix or "").strip(), (suffix or "").strip()
+        if not prefix and not suffix:
+            raise ValueError("A member needs a proxy prefix, a suffix, or both.")
+        self._validate_proxy_tag(prefix, suffix)
         description = description.strip()
         if len(description) > 1000:
             raise ValueError("Member description must be no more than 1000 characters.")
@@ -1359,12 +1390,13 @@ class Store:
             raise ValueError("Form picture must be an HTTP or HTTPS URL.")
         if len(soma) > 1000:
             raise ValueError("Form soma must be no more than 1000 characters.")
+        prefix, suffix = (prefix or "").strip(), (suffix or "").strip()
         self._validate_proxy_tag(prefix, suffix)
         nickname = self._normalize_selector_name(nickname, "Form nickname")
         try:
             with self.connect() as db:
                 self._check_form_nickname(db, member.system_id, nickname)
-                if prefix:
+                if prefix or suffix:
                     collision = db.execute("""SELECT 1 FROM forms f JOIN members m ON m.id=f.member_id
                         WHERE m.system_id=? AND f.prefix=? AND f.suffix=?""",
                         (member.system_id, prefix, suffix)).fetchone()
@@ -1381,7 +1413,7 @@ class Store:
                             VALUES (?,?,?,?,?,?,?,?,?,?)""",
                             (form_id, member.id, display_name, avatar, soma, pronouns, prefix, suffix,
                              banner, nickname))
-                        if prefix:
+                        if prefix or suffix:
                             db.execute("""INSERT INTO proxy_tags(system_id,form_id,prefix,suffix)
                                 VALUES (?,?,?,?)""", (member.system_id, form_id, prefix, suffix))
                         break
@@ -1729,10 +1761,7 @@ class Store:
 
     @staticmethod
     def _validate_proxy_tag(prefix: str, suffix: str) -> None:
-        if not prefix:
-            if suffix:
-                raise ValueError("A proxy suffix requires a proxy prefix.")
-            return
+        """Allow a prefix, a suffix, or both; an empty pair means no tag."""
         if len(prefix) > 32 or len(suffix) > 32:
             raise ValueError("Proxy prefixes and suffixes must each be no more than 32 characters.")
 
@@ -1743,10 +1772,10 @@ class Store:
         if selected is None:
             raise PermissionError("Form not found or not owned by this account.")
         form, member = selected
-        normalized_prefix = prefix or ""
+        normalized_prefix, suffix = (prefix or "").strip(), (suffix or "").strip()
         self._validate_proxy_tag(normalized_prefix, suffix)
         with self.connect() as db:
-            if normalized_prefix:
+            if normalized_prefix or suffix:
                 count = db.execute("SELECT count(*) FROM proxy_tags WHERE form_id=?", (form.id,)).fetchone()[0]
                 exists = db.execute("""SELECT 1 FROM proxy_tags
                     WHERE form_id=? AND prefix=? AND suffix=?""",
@@ -1761,7 +1790,7 @@ class Store:
                     raise ValueError("That proxy prefix and suffix are already in use.")
                 db.execute("""INSERT OR IGNORE INTO proxy_tags(system_id,form_id,prefix,suffix)
                     VALUES (?,?,?,?)""", (member.system_id, form.id, normalized_prefix, suffix))
-                if not form.prefix:
+                if not (form.prefix or form.suffix):
                     db.execute("UPDATE forms SET prefix=?,suffix=? WHERE id=?",
                                (normalized_prefix, suffix, form.id))
             else:
@@ -1775,10 +1804,10 @@ class Store:
         member = self.member_selected(account_id, member_selector)
         if member is None:
             raise PermissionError("Member not found or not owned by this account.")
-        normalized_prefix = prefix or ""
+        normalized_prefix, suffix = (prefix or "").strip(), (suffix or "").strip()
         self._validate_proxy_tag(normalized_prefix, suffix)
         with self.connect() as db:
-            if normalized_prefix:
+            if normalized_prefix or suffix:
                 count = db.execute("SELECT count(*) FROM proxy_tags WHERE member_id=?", (member.id,)).fetchone()[0]
                 exists = db.execute("""SELECT 1 FROM proxy_tags
                     WHERE member_id=? AND prefix=? AND suffix=?""",
@@ -1793,7 +1822,7 @@ class Store:
                     raise ValueError("That proxy prefix and suffix are already in use.")
                 db.execute("""INSERT OR IGNORE INTO proxy_tags(system_id,member_id,prefix,suffix)
                     VALUES (?,?,?,?)""", (member.system_id, member.id, normalized_prefix, suffix))
-                if not member.prefix:
+                if not (member.prefix or member.suffix):
                     db.execute("UPDATE members SET prefix=?,suffix=? WHERE id=?",
                                (normalized_prefix, suffix, member.id))
             else:
@@ -1843,8 +1872,8 @@ class Store:
             raise ValueError(f"An identity can have at most {MAX_PROXY_TAGS} proxy tags.")
         for tag in values:
             self._validate_proxy_tag(tag.prefix, tag.suffix)
-            if not tag.prefix:
-                raise ValueError("Proxy prefixes cannot be empty.")
+            if not tag.prefix and not tag.suffix:
+                raise ValueError("Each proxy tag needs a prefix, a suffix, or both.")
         pairs = {(tag.prefix, tag.suffix) for tag in values}
         if len(pairs) != len(values):
             raise ValueError("Duplicate proxy tags are not allowed.")
@@ -1915,8 +1944,8 @@ class Store:
         """
         member, form = self.tag_identity(account_id, selector, form)
         prefix, suffix = prefix.strip(), suffix.strip()
-        if not prefix:
-            raise ValueError("A voice shortcut needs a proxy prefix.")
+        if not prefix and not suffix:
+            raise ValueError("A voice shortcut needs a proxy tag with a prefix, a suffix, or both.")
         if voice_id is not None:
             self.member_voice(account_id, member.id, voice_id)
         column, target = ("form_id", form.id) if form else ("member_id", member.id)
@@ -2018,22 +2047,30 @@ class Store:
                 LEFT JOIN voices v ON v.id=t.voice_id AND v.member_id=m.id
                 WHERE o.account_id=? ORDER BY length(t.prefix)+length(t.suffix) DESC,t.id""",
                 (account_id,)).fetchall()
+        # Forms and members compete in one list, longest tag first, so a short
+        # suffix-only tag like "-a" never steals "a:hi-a" from the tag "a:…-a".
+        # On equal length a form wins, as it always has.
+        candidates = sorted(
+            [(len(row["prefix"]) + len(row["suffix"]), 0, index, row) for index, row in enumerate(form_rows)]
+            + [(len(row["tag_prefix"]) + len(row["tag_suffix"]), 1, index, row) for index, row in enumerate(rows)],
+            key=lambda item: (-item[0], item[1], item[2]))
         # Tags match whatever the capitalization ("A-text" uses "a-"), but an exact
         # match is tried first so a system that tells "a-" and "A-" apart keeps working.
         for ignore_case in (False, True):
-            for form in form_rows:
-                body = strip_proxy_tag(content, form["prefix"], form["suffix"], ignore_case=ignore_case)
-                if body:
-                    identity = self.proxy_identity(account_id, str(form["id"]))
-                    if identity:
-                        return self._speaking_with(identity, form["storage_id"]), body, form["voice_id"]
-            for row in rows:
+            for _, is_member, _, row in candidates:
+                if not is_member:
+                    body = strip_proxy_tag(content, row["prefix"], row["suffix"], ignore_case=ignore_case)
+                    if body:
+                        identity = self.proxy_identity(account_id, str(row["id"]))
+                        if identity:
+                            return self._speaking_with(identity, row["storage_id"]), body, row["voice_id"]
+                    continue
                 values = dict(row)
                 prefix, suffix = values.pop("tag_prefix"), values.pop("tag_suffix")
                 voice_id, storage_id = values.pop("tag_voice_id"), values.pop("tag_storage_id")
-                member = Member(**values)
                 body = strip_proxy_tag(content, prefix, suffix, ignore_case=ignore_case)
                 if body:
+                    member = Member(**values)
                     # Proxy tags select the stable member, but presentation is
                     # allowed to come from their configured default form.
                     identity = self.proxy_identity(account_id, member.id) or member

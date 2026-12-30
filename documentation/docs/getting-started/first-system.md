@@ -12,7 +12,7 @@ The bot replies with the system's stable ID. Save it with your backup informatio
 
 ## 2. Add a member
 
-A member needs a display name and proxy prefix:
+A member needs a display name and a proxy tag:
 
 ```text
 p;member Alex [alex]
@@ -22,6 +22,13 @@ The bot returns a stable five-character member ID. To use both a prefix and suff
 
 ```text
 p;member "Alex North" A: :A
+```
+
+For a suffix with no prefix, write the tag as one word with `text` where the
+message goes:
+
+```text
+p;member Alex text-a
 ```
 
 Quote names that contain spaces. Choose a tag that will not appear accidentally in ordinary messages.

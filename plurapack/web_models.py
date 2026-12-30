@@ -12,8 +12,15 @@ class APIModel(BaseModel):
 
 
 class ProxyTagUpdate(APIModel):
-    prefix: str = Field(min_length=1, max_length=32)
+    """One proxy tag: a prefix, a suffix, or both (``text-a`` has only a suffix)."""
+    prefix: str = Field("", max_length=32)
     suffix: str = Field("", max_length=32)
+
+    @model_validator(mode="after")
+    def prefix_or_suffix_required(self) -> "ProxyTagUpdate":
+        if not self.prefix.strip() and not self.suffix.strip():
+            raise ValueError("a proxy tag needs a prefix, a suffix, or both")
+        return self
 
 
 class ProxyTagsUpdate(APIModel):
@@ -76,8 +83,8 @@ class MemberCreate(APIModel):
 
     @model_validator(mode="after")
     def explicit_proxy_required(self) -> "MemberCreate":
-        if not self.prefix and not self.proxy:
-            raise ValueError("proxy or prefix is required")
+        if not self.prefix and not self.proxy and not self.suffix:
+            raise ValueError("proxy, prefix, or suffix is required")
         return self
 
 
@@ -116,10 +123,16 @@ class MemberPatch(APIModel):
 
 
 class VoiceShortcutUpdate(APIModel):
-    prefix: str = Field(min_length=1, max_length=32)
+    prefix: str = Field("", max_length=32)
     suffix: str = Field("", max_length=32)
     form_id: str | None = Field(None, alias="formId")
     voice_id: str | None = Field(None, alias="voiceId")
+
+    @model_validator(mode="after")
+    def prefix_or_suffix_required(self) -> "VoiceShortcutUpdate":
+        if not self.prefix.strip() and not self.suffix.strip():
+            raise ValueError("a proxy tag needs a prefix, a suffix, or both")
+        return self
 
 
 class VoicePatch(APIModel):

@@ -193,7 +193,8 @@ def test_prefix_tag_ignores_capitalization(content):
 
 
 def test_suffix_tag_ignores_capitalization():
-    assert strip_proxy_tag("hello -A", "", "-a", ignore_case=True) is None  # a prefix is required
+    assert strip_proxy_tag("hello -A", "", "-a", ignore_case=True) == "hello"  # suffix-only tag
+    assert strip_proxy_tag("hello -A", "", "-a") is None
     assert strip_proxy_tag("{hello -A", "{", "-a", ignore_case=True) == "hello"
     assert strip_proxy_tag("{hello -A", "{", "-a") is None
 

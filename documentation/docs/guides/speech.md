@@ -110,7 +110,7 @@ If the tag does not exist yet, the command adds it to the member first. A form I
 works in place of the member, so a form's tags can have their own voices too; the
 voice must still belong to the form's member. `off` (or `none`/`default`) returns
 the tag to the member's selected voice without removing the tag. Quote prefixes
-or voice names that contain spaces.
+or voice names that contain spaces. Write a suffix-only tag as one word, like `text-a`.
 
 A shortcut changes only which voice is used. Playback (`off`, `local`, `send`,
 `both`) and voice settings still come from the member, so a member whose speech is

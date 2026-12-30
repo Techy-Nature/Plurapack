@@ -18,7 +18,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from .storage import ApiToken, Form, Front, Group, Member, ProxyTag, Store, System
+from .storage import ApiToken, Form, Front, Group, Member, ProxyTag, Store, System, proxy_tag_arguments
 from .login import LOGIN_START_WINDOW, LoginError, LoginService, LoginStartLimiter
 from .web_auth import (COOKIE_NAME, SESSION_LIFETIME, WebUser, cookie_secure,
                        create_session_cookie, require_authenticated_user)
@@ -67,7 +67,8 @@ def form_json(form: Form, store: Store | None = None) -> dict[str, Any]:
             "prefix": form.prefix, "suffix": form.suffix, "banner": form.banner,
             "nickname": form.nickname,
             "proxyTags": ([tag.__dict__ for tag in store.proxy_tags(form_id=form.id)]
-                          if store else [{"prefix": form.prefix, "suffix": form.suffix}] if form.prefix else [])}
+                          if store else [{"prefix": form.prefix, "suffix": form.suffix}]
+                          if form.prefix or form.suffix else [])}
 
 
 def voice_shortcuts_json(store: Store, member: Member, forms: list[Form]) -> list[dict[str, Any]]:
@@ -506,10 +507,13 @@ def create_app(store: Store | None = None, static_root: Path | None = ROOT,
                             store: Store = Depends(db)) -> dict[str, Any]:
         await authorized(system_id, user, store)
         # Like the bot's member command, the API requires the caller to choose
-        # the proxy rather than inventing a dashboard-only default.
-        prefix = body.prefix if body.prefix is not None else body.proxy
-        assert prefix is not None  # Enforced by MemberCreate.explicit_proxy_required.
-        member = await run(store.add_member, user.id, body.name, prefix, body.suffix,
+        # the proxy rather than inventing a dashboard-only default. ``proxy`` may
+        # be a template such as ``text-a`` for a suffix-only tag.
+        if body.prefix is not None or not body.proxy:
+            prefix, suffix = body.prefix or "", body.suffix
+        else:
+            prefix, suffix = proxy_tag_arguments(body.proxy, body.suffix)
+        member = await run(store.add_member, user.id, body.name, prefix, suffix,
                            body.description or "", alias=body.alias, pronouns=body.pronouns,
                            color=body.color, avatar=str(body.avatar) if body.avatar else None)
         return await run(member_json, store, member, None)
