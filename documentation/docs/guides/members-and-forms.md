@@ -47,7 +47,7 @@ p;form MEMBER "Alex at Sea" https://example.test/alex-sea.png Blue fins and a lo
 
 The picture and soma are optional. Picture URLs must use HTTP or HTTPS. The bot returns the form's own stable five-character ID.
 
-Give the form its own proxy prefix and optional suffix to use its presentation
+Give the form its own proxy tag (a prefix, a suffix, or both) to use its presentation
 directly, even when that form is not fronting:
 
 ```text
@@ -57,8 +57,9 @@ sea: This message uses the sea form. :sea
 
 Run `p;memberproxy MEMBER PREFIX [SUFFIX]` or `p;formproxy FORM_ID PREFIX
 [SUFFIX]` again to add another tag. Every configured tag selects the same
-member or form, and each identity can have up to 100 tags. Omitting the prefix
-lists all configured tags. Use `p;memberproxy-clear MEMBER` or
+member or form, and each identity can have up to 100 tags. Write a
+suffix-only tag as one word, like `text-a`. Omitting the tag lists all
+configured tags. Use `p;memberproxy-clear MEMBER` or
 `p;formproxy-clear FORM_ID` to clear the complete list. Tags must be unique
 within the system.
 

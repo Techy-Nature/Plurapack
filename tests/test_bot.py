@@ -60,7 +60,7 @@ async def test_stoat_command_errors_echo_the_prefix_that_was_typed():
 
 def test_help_details_accept_command_shortcuts_and_compatibility_aliases():
     assert bot._help_pages("!", "m") == [
-        "**member** — Add a member and proxy tag.\n"
+        "**member** — Add a member and proxy tag. Write the tag as one word like `text-a` for a suffix only.\n"
         "Usage: `!member NAME PREFIX [SUFFIX] [--avatar URL|--a URL] [DESCRIPTION]`\nAliases: `!m`"
     ]
     assert bot._help_pages("p;", "view")[0].startswith("**info**")

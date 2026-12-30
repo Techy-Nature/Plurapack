@@ -53,7 +53,7 @@ from .voice_shortcuts import SHORTCUT_ACTIONS, voice_shortcut_reply
 from .voice_storage import ForgejoVoiceStorage, VoiceStorageError
 from .login import LoginError, LoginService
 from .proxy import EditCommandError, Incoming, ProxyService, ReplyQuote, carried_reply_quote, command_prefixes, reply_quote
-from .storage import Group, Member, Store, System
+from .storage import Group, Member, Store, System, proxy_tag_arguments
 from .api_commands import privacy_reply, token_reply
 from .front_commands import front_reply
 from .transfer import TransferError, export_system as create_export, import_system as apply_import
@@ -531,6 +531,7 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
     ) -> None:
         try:
             suffix, description, avatar = _member_creation_options(suffix, description)
+            member_prefix, suffix = proxy_tag_arguments(member_prefix, suffix)
             created = store.add_member(
                 str(ctx.author.id), name, member_prefix, suffix, description, avatar=avatar
             )
@@ -627,7 +628,7 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
                   lambda m: f"Username color for **{m.name}** (`{m.id}`) is `{m.color}`.")
 
     async def memberproxy_command(ctx: Any, selector: str, member_prefix: str = "", suffix: str = "") -> None:
-        if not member_prefix:
+        if not member_prefix and not suffix:
             member = store.member_selected(account(ctx), selector)
             if member is None:
                 await ctx.send("Member not found or not owned by this account.")
@@ -636,6 +637,7 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
             listing = "\n".join(f"{n}. `{tag.prefix}text{tag.suffix}`" for n, tag in enumerate(tags, 1)) or "No proxy tags are configured."
             await ctx.send(f"Proxy tags for **{member.name}** ({len(tags)}/100):\n{listing}")
             return
+        member_prefix, suffix = proxy_tag_arguments(member_prefix, suffix)
         await run(ctx, lambda: store.configure_member_proxy(account(ctx), selector, member_prefix, suffix),
                   lambda m: f"Added proxy tag `{member_prefix}text{suffix}` for **{m.name}**.")
 
@@ -645,14 +647,14 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
 
     async def form_command(ctx: Any, selector: str, display_name: str, picture: str = "", *, soma: str = "") -> None:
         await run(ctx, lambda: store.create_form(account(ctx), selector, display_name, picture or None, soma),
-                  lambda f: f"Created form **{f.display_name}** (`{f.id}`) for member `{f.member_id}`. Use `{prefix}formproxy {f.id} PREFIX [SUFFIX]` to give it a proxy tag, or `{prefix}front {f.id}` to switch both member and form.")
+                  lambda f: f"Created form **{f.display_name}** (`{f.id}`) for member `{f.member_id}`. Use `{prefix}formproxy {f.id} PREFIX [SUFFIX]` (or `text-a` for a suffix only) to give it a proxy tag, or `{prefix}front {f.id}` to switch both member and form.")
 
     async def formnickname_command(ctx: Any, selector: str, nickname: str = "") -> None:
         await run(ctx, lambda: store.configure_form_nickname(account(ctx), selector, nickname or None),
                   lambda f: form_nickname_reply(f, prefix))
 
     async def formproxy_command(ctx: Any, selector: str, form_prefix: str = "", suffix: str = "") -> None:
-        if not form_prefix:
+        if not form_prefix and not suffix:
             selected = store.form_selected(account(ctx), selector)
             if selected is None:
                 await ctx.send("Form not found or not owned by this account.")
@@ -661,6 +663,7 @@ def create_fluxer_bot(prefix: str, database: str) -> Any:
             listing = "\n".join(f"{n}. `{tag.prefix}text{tag.suffix}`" for n, tag in enumerate(tags, 1)) or "No proxy tags are configured."
             await ctx.send(f"Proxy tags for **{form.display_name}** ({len(tags)}/100):\n{listing}")
             return
+        form_prefix, suffix = proxy_tag_arguments(form_prefix, suffix)
         await run(ctx, lambda: store.configure_form_proxy(account(ctx), selector, form_prefix, suffix),
                   lambda f: f"Added proxy tag for **{f.display_name}**: `{form_prefix}text{suffix}`.")
 

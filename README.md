@@ -166,8 +166,8 @@ system identity; `GET /api/systems/:systemId` loads members; `POST
 /api/systems/:systemId/members` accepts the new-member fields; `POST
 /api/systems/:systemId/members/:memberId/forms` accepts the new-form fields; and
 `PATCH /api/systems/:systemId/members/:memberId` currently changes a default
-form. Member creation requires an explicit proxy prefix, matching the bot's
-`member` command; the API does not derive one from the member name. Successful
+form. Member creation requires an explicit proxy tag (a prefix, a suffix, or
+both, or a `proxy` template like `text-a`), matching the bot's `member` command; the API does not derive one from the member name. Successful
 creates return the new object, patches return the updated
 object, deletes return `204`, validation errors return `422`, unauthenticated
 requests return `401`, unauthorized systems return `403`, and missing or

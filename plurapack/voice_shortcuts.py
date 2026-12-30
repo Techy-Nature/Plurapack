@@ -1,7 +1,7 @@
 """Platform-neutral replies for per-proxy-tag voice shortcuts."""
 from __future__ import annotations
 
-from .storage import ProxyTag, Store, Voice
+from .storage import ProxyTag, Store, Voice, proxy_tag_arguments
 
 SHORTCUT_ACTIONS = frozenset({"shortcut", "shortcuts"})
 _CLEAR_WORDS = frozenset({"off", "none", "default"})
@@ -61,7 +61,7 @@ def voice_shortcut_reply(store: Store, voice_service: object, account_id: str, a
     selector, voice_name, tag = parts[0], _named_voice(store, member.id, parts), parts[1:]
     if voice_name is not None:
         tag = parts[2:]
-    tag_prefix, tag_suffix = tag[0], (tag[1] if len(tag) == 2 else "")
+    tag_prefix, tag_suffix = proxy_tag_arguments(tag[0], tag[1] if len(tag) == 2 else "")
     if voice_name is not None and voice_name.casefold() in _CLEAR_WORDS:
         store.configure_tag_voice(account_id, selector, tag_prefix, tag_suffix, None)
         return (f"{_tag_text(ProxyTag(tag_prefix, tag_suffix))} now speaks with **{name}**'s "

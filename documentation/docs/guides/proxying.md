@@ -2,7 +2,7 @@
 
 ## Send with a tag
 
-Place the configured member prefix before the message and the suffix after it. If no suffix was configured, only the prefix is required.
+Place the configured member prefix before the message and the suffix after it. A tag can have a prefix, a suffix, or both: a prefix-only tag goes before the message, and a suffix-only tag goes after it.
 
 Tags ignore capitalization, so a member with the prefix `a-` can also write `A-text`.
 If two tags differ only by capitalization, the one typed exactly wins.
@@ -11,9 +11,16 @@ Forms can also have their own prefix and suffix. A form tag selects that form's
 name, picture, and pronouns for the message without changing who is currently
 fronting. Configure one with `p;formproxy FORM_ID PREFIX [SUFFIX]`.
 
+To set a suffix with no prefix, write the tag as one word with `text` where the
+message goes, the same way PluralKit does: `p;memberproxy Alex text-a`. A
+message that is only the tag, with nothing else, is not proxied. When tags
+overlap, the longest one that matches wins, so `hi -ab` picks the `-ab` tag over
+`-b`.
+
 ```text
 [alex] This appears as Alex.
 A: This tag has two sides. :A
+This one only has a suffix. -a
 ```
 
 Plurapack ignores bot messages, commands, messages already being processed, and source IDs it has already proxied.

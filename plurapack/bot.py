@@ -28,7 +28,7 @@ from .proxy import (ALTERNATIVE_COMMAND_PREFIXES, EditCommandError, Incoming, Pr
 from .chatterbox import ChatterboxBackend
 from .speech import SpeechQueue, speech_worker
 from .browser_audio import BrowserAudioStore
-from .storage import Group, Member, Store, System
+from .storage import Group, Member, Store, System, proxy_tag_arguments
 from .subtext import markdown_to_stoat_subtext, stoat_subtext_to_markdown
 from .api_commands import privacy_reply, token_reply
 from .front_commands import front_reply
@@ -90,15 +90,15 @@ COMMAND_HELP = {
     "setup": ("s", "[SYSTEM_NAME] [DESCRIPTION]", "Create your system."),
     "member": (
         "m", "NAME PREFIX [SUFFIX] [--avatar URL|--a URL] [DESCRIPTION]",
-        "Add a member and proxy tag.",
+        "Add a member and proxy tag. Write the tag as one word like `text-a` for a suffix only.",
     ),
     "avatar": ("av", "--member MEMBER [URL]|--form FORM [URL]|--group GROUP [URL]|--system [URL]", "Change a member, form, group, or system avatar. You can attach an image instead of a URL; attached images are uploaded anonymously and permanently (freeimage.host by default) and cannot be deleted. Upload at https://freeimage.host yourself to keep that control."),
     "banner": ("bn", "--member MEMBER [URL]|--form FORM [URL]|--group GROUP [URL]|--system [URL]", "Change a member, form, group, or system banner. Attached images are uploaded anonymously and permanently, like avatar."),
-    "memberproxy": ("mt", "MEMBER [PREFIX] [SUFFIX]", "Add or list member proxy tags."),
+    "memberproxy": ("mt", "MEMBER [PREFIX] [SUFFIX]", "Add or list member proxy tags. Write the tag as one word like `text-a` for a suffix only."),
     "memberproxy-clear": ("mc", "MEMBER", "Clear every proxy tag from a member."),
     "alias": ("a", "MEMBER [ALIAS]", "Set or clear a member selector."),
     "form": ("f", "MEMBER DISPLAY_NAME [PICTURE_URL] [SOMA]", "Create an alternate presentation."),
-    "formproxy": ("ft", "FORM [PREFIX] [SUFFIX]", "Add or list form proxy tags."),
+    "formproxy": ("ft", "FORM [PREFIX] [SUFFIX]", "Add or list form proxy tags. Write the tag as one word like `text-a` for a suffix only."),
     "formproxy-clear": ("fc", "FORM", "Clear every proxy tag from a form."),
     "formnickname": ("fn", "FORM [NICKNAME]",
                      "Set or clear a form nickname. It must be unique in your system."),
@@ -545,7 +545,7 @@ def _member_embed(sdk: Any, store: Store, member: Member) -> Any:
         preview = f"[▣]({form.avatar} \"{form.display_name} preview\") " if form.avatar else ""
         form_pronouns = form.pronouns if form.pronouns is not None else member.pronouns
         pronoun_note = f" — {form_pronouns}" if form_pronouns else ""
-        proxy_note = f" — proxy `{form.prefix}text{form.suffix}`" if form.prefix else ""
+        proxy_note = f" — proxy `{form.prefix}text{form.suffix}`" if form.prefix or form.suffix else ""
         nickname_note = f" — nickname `{form.nickname}`" if form.nickname else ""
         form_lines.append(f"{preview}**{form.display_name}** (`{form.id}`){nickname_note}"
                           f"{pronoun_note}{proxy_note}{marker}")
@@ -1310,6 +1310,7 @@ def create_bot(prefix: str, database: str) -> Any:
                      description: str = "") -> None:
         try:
             suffix, description, avatar = _member_creation_options(suffix, description)
+            member_prefix, suffix = proxy_tag_arguments(member_prefix, suffix)
             created = store.add_member(
                 ctx.author.id, name, member_prefix, suffix, description, avatar=avatar
             )
@@ -1801,7 +1802,7 @@ def create_bot(prefix: str, database: str) -> Any:
     async def memberproxy(ctx: commands.Context, selector: str, member_prefix: str = "",
                           suffix: str = "") -> None:
         """Add a member proxy tag, or list tags when one is omitted."""
-        if not member_prefix:
+        if not member_prefix and not suffix:
             member = store.member_selected(ctx.author.id, selector)
             if member is None:
                 await ctx.send("Member not found or not owned by this account.")
@@ -1811,6 +1812,7 @@ def create_bot(prefix: str, database: str) -> Any:
                                 for index, tag in enumerate(tags, 1)) or "No proxy tags are configured."
             await ctx.send(f"Proxy tags for **{member.name}** ({len(tags)}/100):\n{listing}")
             return
+        member_prefix, suffix = proxy_tag_arguments(member_prefix, suffix)
         try:
             configured = store.configure_member_proxy(ctx.author.id, selector, member_prefix, suffix)
         except (PermissionError, ValueError) as error:
@@ -1838,7 +1840,7 @@ def create_bot(prefix: str, database: str) -> Any:
             return
         await ctx.send(
             f"Created form **{created.display_name}** (`{created.id}`) for member `{created.member_id}`. "
-            f"Use `{prefix}formproxy {created.id} PREFIX [SUFFIX]` to give it a proxy tag, or "
+            f"Use `{prefix}formproxy {created.id} PREFIX [SUFFIX]` (or `text-a` for a suffix only) to give it a proxy tag, or "
             f"`{prefix}front {created.id}` to switch both member and form."
         )
 
@@ -1855,8 +1857,8 @@ def create_bot(prefix: str, database: str) -> Any:
     @bot.command(aliases=[COMMAND_SHORTCUTS["formproxy"]])
     async def formproxy(ctx: commands.Context, selector: str, form_prefix: str = "",
                         suffix: str = "") -> None:
-        """Add a form tag, or list tags when the prefix is omitted."""
-        if not form_prefix:
+        """Add a form tag, or list tags when the tag is omitted."""
+        if not form_prefix and not suffix:
             selected = store.form_selected(ctx.author.id, selector)
             if selected is None:
                 await ctx.send("Form not found or not owned by this account.")
@@ -1867,6 +1869,7 @@ def create_bot(prefix: str, database: str) -> Any:
                                 for index, tag in enumerate(tags, 1)) or "No proxy tags are configured."
             await ctx.send(f"Proxy tags for **{configured.display_name}** ({len(tags)}/100):\n{listing}")
             return
+        form_prefix, suffix = proxy_tag_arguments(form_prefix, suffix)
         try:
             configured = store.configure_form_proxy(
                 ctx.author.id, selector, form_prefix, suffix

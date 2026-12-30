@@ -179,8 +179,9 @@ def test_form_proxy_tags_can_be_configured_cleared_and_cannot_collide(store):
         store.configure_form_proxy("owner", other.id, "every:", ":every")
     with pytest.raises(ValueError, match="already in use"):
         store.configure_form_proxy("owner", other.id, "[alex]", "")
-    with pytest.raises(ValueError, match="requires a proxy prefix"):
-        store.configure_form_proxy("owner", other.id, None, ":formal")
+    # A suffix on its own is a complete tag.
+    suffix_only = store.configure_form_proxy("owner", other.id, None, ":formal")
+    assert (suffix_only.prefix, suffix_only.suffix) == ("", ":formal")
 
     cleared = store.configure_form_proxy("owner", form.id, None)
     assert (cleared.prefix, cleared.suffix) == ("", "")
